@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { 
   ArrowLeft, Terminal, Calendar, Clock, MapPin, Users, 
   ExternalLink, Mail, Save, AlertTriangle, CheckCircle2, 
-  Loader2, Eye, Info, Send, Layers
+  Loader2, Eye, Info, Send, Layers, Megaphone
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api';
@@ -30,6 +31,15 @@ export default function EventManagementPage({ params }: PageProps) {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Email Broadcast state
+  const [broadcastSubject, setBroadcastSubject] = useState('');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [broadcastActionUrl, setBroadcastActionUrl] = useState('');
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastRecipientsLoading, setBroadcastRecipientsLoading] = useState(false);
+  const [broadcastRecipientData, setBroadcastRecipientData] = useState<any>(null);
+  const [showBroadcastCompose, setShowBroadcastCompose] = useState(false);
 
   const loadData = async () => {
     try {
@@ -357,6 +367,150 @@ export default function EventManagementPage({ params }: PageProps) {
                 <span className="text-xs font-mono text-emerald-400 font-bold">{registrations.length}</span>
               </div>
             </div>
+          </Card>
+
+          {/* Email Broadcast to All Participants */}
+          <Card className="border-slate-800 bg-slate-950/40 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white font-mono uppercase tracking-widest flex items-center gap-2">
+                <Megaphone className="size-4 text-emerald-400" /> Email Broadcast
+              </h3>
+            </div>
+
+            <p className="text-[10px] text-slate-500 leading-relaxed">
+              Emails sent to <strong className="text-slate-300">ALL registered participants</strong> (TO). Organizers included in CC.
+            </p>
+
+            {/* Load Recipients */}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={broadcastRecipientsLoading || event.can_edit === false}
+              className="w-full text-xs font-mono"
+              onClick={async () => {
+                setBroadcastRecipientsLoading(true);
+                try {
+                  const res = await api<any>(`/admin/emails/broadcast-recipients/${id}`);
+                  setBroadcastRecipientData(res);
+                } catch (err: any) {
+                  toast.error(err.message || 'Failed to load recipients');
+                } finally {
+                  setBroadcastRecipientsLoading(false);
+                }
+              }}
+            >
+              {broadcastRecipientsLoading ? (
+                <Loader2 className="size-3.5 animate-spin mr-1.5" />
+              ) : (
+                <Users className="size-3.5 mr-1.5" />
+              )}
+              {broadcastRecipientData ? 'Refresh Recipients' : 'Load Recipients'}
+            </Button>
+
+            {/* Recipient Summary */}
+            {broadcastRecipientData && (
+              <div className="space-y-2 pt-2 border-t border-slate-900">
+                <div className="flex gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                    TO: {broadcastRecipientData.toCount} participants
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-sky-500/10 border border-sky-500/20 text-sky-400">
+                    CC: {broadcastRecipientData.ccCount} organizers
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Compose Toggle */}
+            {broadcastRecipientData && broadcastRecipientData.toCount > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full text-xs font-mono"
+                disabled={event.can_edit === false}
+                onClick={() => setShowBroadcastCompose(!showBroadcastCompose)}
+              >
+                <Mail className="size-3.5 mr-1.5" />
+                {showBroadcastCompose ? 'Hide Compose' : 'Compose Email'}
+              </Button>
+            )}
+
+            {/* Compose Form */}
+            {showBroadcastCompose && (
+              <div className="space-y-3 pt-3 border-t border-slate-900">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-slate-500 uppercase">Subject *</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Important Update for All Attendees"
+                    value={broadcastSubject}
+                    onChange={(e) => setBroadcastSubject(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500/50 font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-slate-500 uppercase">Message *</label>
+                  <textarea
+                    placeholder="Write your announcement here..."
+                    value={broadcastMessage}
+                    onChange={(e) => setBroadcastMessage(e.target.value)}
+                    rows={4}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500/50 resize-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-slate-500 uppercase">Action URL (optional)</label>
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={broadcastActionUrl}
+                    onChange={(e) => setBroadcastActionUrl(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500/50 font-mono"
+                  />
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="w-full text-xs font-mono flex items-center justify-center gap-1.5"
+                  disabled={broadcastSending || broadcastSubject.trim().length < 3 || broadcastMessage.trim().length < 5}
+                  onClick={async () => {
+                    setBroadcastSending(true);
+                    try {
+                      const res = await api<any>(`/admin/emails/broadcast/${id}`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          subject: broadcastSubject.trim(),
+                          message: broadcastMessage.trim(),
+                          actionUrl: broadcastActionUrl.trim() || undefined,
+                        }),
+                      });
+                      toast.success(`Broadcast sent to ${res.toCount} participants (CC: ${res.ccCount} organizers)`);
+                      setBroadcastSubject('');
+                      setBroadcastMessage('');
+                      setBroadcastActionUrl('');
+                      setShowBroadcastCompose(false);
+                    } catch (err: any) {
+                      toast.error(err.message || 'Failed to send broadcast');
+                    } finally {
+                      setBroadcastSending(false);
+                    }
+                  }}
+                >
+                  {broadcastSending ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Send className="size-3.5" />
+                  )}
+                  Send to All Participants
+                </Button>
+              </div>
+            )}
+
+            {event.can_edit === false && (
+              <p className="text-[10px] text-amber-400 font-mono">
+                Broadcast disabled — view-only mode for this event.
+              </p>
+            )}
           </Card>
         </div>
       </div>

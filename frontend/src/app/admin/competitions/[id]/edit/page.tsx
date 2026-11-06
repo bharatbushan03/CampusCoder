@@ -7,6 +7,7 @@ import { Trophy, ArrowLeft, Loader2, Save } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import { api } from '@/lib/api';
 import { updateCompetition } from '@/app/actions/adminActions';
 import { toast } from 'sonner';
@@ -303,15 +304,11 @@ export default function EditCompetitionPage({ params }: PageProps) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-mono font-medium text-slate-300">
-                Target Countdown Date/Time <span className="text-emerald-400">*</span>
-              </label>
-              <input
-                type="datetime-local"
-                required
+              <DateTimePicker
                 value={form.target_date}
-                onChange={(e) => setForm({ ...form, target_date: e.target.value })}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500/50"
+                onChange={(val) => setForm({ ...form, target_date: val })}
+                label="Target Countdown Date/Time"
+                required
               />
             </div>
 

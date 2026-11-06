@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import { 
-  Calendar, Loader2, Save, AlignLeft, Type, Info
+  Loader2, Save, AlignLeft, Type, Info
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { announcementSchema } from '@/lib/validation';
@@ -105,14 +106,10 @@ export default function AnnouncementForm({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label htmlFor="announcementform-publish-date" className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                <Calendar className="size-3 text-emerald-400" /> Publish Date
-              </label>
-              <input id="announcementform-publish-date"
-                type="datetime-local"
+              <DateTimePicker
                 value={publishDate}
-                onChange={(e) => setPublishDate(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-emerald-500/50 transition-colors font-mono"
+                onChange={(val) => setPublishDate(val)}
+                label="Publish Date"
                 required
               />
             </div>

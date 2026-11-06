@@ -21,6 +21,10 @@ import {
   Terminal,
   Eye,
   CheckSquare,
+  Mail,
+  Send,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/Card';
@@ -69,6 +73,23 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
   const [psFileUrl, setPsFileUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [savingPs, setSavingPs] = useState(false);
+
+  // Email Broadcast state
+  const [broadcastSubject, setBroadcastSubject] = useState('');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [broadcastActionUrl, setBroadcastActionUrl] = useState('');
+  const [broadcastActionText, setBroadcastActionText] = useState('');
+  const [broadcastLoading, setBroadcastLoading] = useState(false);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastRecipients, setBroadcastRecipients] = useState<{
+    toCount: number;
+    ccCount: number;
+    toRecipients: string[];
+    ccRecipients: string[];
+    leaders: { email: string; full_name?: string; name?: string; team_name?: string; teamName?: string }[];
+  } | null>(null);
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [broadcastLeadersExpanded, setBroadcastLeadersExpanded] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1043,6 +1064,241 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
           </div>
         )}
       </Card>
+
+      {/* ─── 6. Email Broadcast to Team Leaders ─── */}
+      <Card className="p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
+              <Mail className="size-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold font-mono text-white">Email Broadcast to Team Leaders</h2>
+              <p className="text-xs text-slate-400 font-mono mt-0.5">
+                Send announcements to all registered team leaders
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              setBroadcastLoading(true);
+              try {
+                const res = await api<{
+                  ok: boolean;
+                  hackathonTitle: string;
+                  toCount: number;
+                  ccCount: number;
+                  toRecipients: string[];
+                  ccRecipients: string[];
+                  leaders: { email: string; full_name?: string; name?: string; team_name?: string; teamName?: string }[];
+                }>(`/admin/hackathons/${id}/broadcast-recipients`);
+                if (res.ok) {
+                  setBroadcastRecipients({
+                    toCount: res.toCount,
+                    ccCount: res.ccCount,
+                    toRecipients: res.toRecipients,
+                    ccRecipients: res.ccRecipients,
+                    leaders: res.leaders || [],
+                  });
+                  toast.success(`Found ${res.toCount} team leader(s) and ${res.ccCount} organizer(s)`);
+                }
+              } catch {
+                toast.error('Failed to fetch broadcast recipients');
+              } finally {
+                setBroadcastLoading(false);
+              }
+            }}
+            disabled={broadcastLoading}
+          >
+            <Users className="size-3.5" />
+            {broadcastLoading ? 'Fetching…' : 'Fetch Recipients'}
+          </Button>
+        </div>
+
+        {/* Info notice */}
+        <div className="flex items-start gap-2 rounded-xl bg-slate-800/60 border border-slate-700/50 p-3 text-xs text-slate-400 font-mono">
+          <Mail className="size-3.5 mt-0.5 shrink-0 text-emerald-400" />
+          <span>
+            Emails will be sent to team leaders ONLY (not all members). All organizers will be CC&apos;d.
+          </span>
+        </div>
+
+        {/* Recipient Preview */}
+        {broadcastRecipients && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2 text-xs font-mono">
+              <Badge variant="accent">TO: {broadcastRecipients.toCount} team leader{broadcastRecipients.toCount !== 1 ? 's' : ''}</Badge>
+              <Badge variant="default">CC: {broadcastRecipients.ccCount} organizer{broadcastRecipients.ccCount !== 1 ? 's' : ''}</Badge>
+            </div>
+
+            {broadcastRecipients.leaders.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50">
+                <button
+                  type="button"
+                  onClick={() => setBroadcastLeadersExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between px-3 py-2 text-xs font-mono text-slate-300 hover:text-white transition-colors"
+                >
+                  <span>Leader emails ({broadcastRecipients.leaders.length})</span>
+                  {broadcastLeadersExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                </button>
+                {broadcastLeadersExpanded && (
+                  <ul className="border-t border-slate-800 px-3 py-2 space-y-1 max-h-48 overflow-y-auto">
+                    {broadcastRecipients.leaders.map((l) => (
+                      <li key={l.email} className="text-xs text-slate-400 font-mono">
+                        <span className="text-slate-200">{l.full_name || l.name || 'Leader'}</span> · {l.email} · <span className="text-emerald-400">{l.team_name || l.teamName || 'Team'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Compose Form */}
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-mono text-slate-400 mb-1">Subject *</label>
+            <input
+              type="text"
+              value={broadcastSubject}
+              onChange={(e) => setBroadcastSubject(e.target.value)}
+              placeholder="e.g. Important Update: Submission Deadline Extended"
+              className="w-full rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-mono text-slate-400 mb-1">Message *</label>
+            <textarea
+              value={broadcastMessage}
+              onChange={(e) => setBroadcastMessage(e.target.value)}
+              placeholder="Write your announcement message here…"
+              rows={6}
+              className="w-full rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 font-mono resize-y"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-mono text-slate-400 mb-1">Action URL <span className="text-slate-600">(optional)</span></label>
+              <input
+                type="url"
+                value={broadcastActionUrl}
+                onChange={(e) => setBroadcastActionUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-mono text-slate-400 mb-1">Action Button Text <span className="text-slate-600">(optional)</span></label>
+              <input
+                type="text"
+                value={broadcastActionText}
+                onChange={(e) => setBroadcastActionText(e.target.value)}
+                placeholder="e.g. View Details"
+                className="w-full rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Send Broadcast Button */}
+        <div className="flex justify-end">
+          <Button
+            onClick={() => setShowBroadcastModal(true)}
+            disabled={
+              broadcastSending ||
+              broadcastSubject.trim().length < 3 ||
+              broadcastMessage.trim().length < 5 ||
+              !broadcastRecipients ||
+              broadcastRecipients.toCount === 0
+            }
+          >
+            <Send className="size-3.5" />
+            Send Broadcast
+          </Button>
+        </div>
+      </Card>
+
+      {/* ─── Broadcast Confirmation Modal ─── */}
+      {showBroadcastModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-lg font-bold font-mono text-white">Confirm Broadcast</h3>
+                <p className="text-xs text-slate-400 font-mono mt-1">This action cannot be undone.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBroadcastModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm font-mono">
+              <div>
+                <span className="text-slate-400 text-xs">Subject</span>
+                <p className="text-white mt-0.5">{broadcastSubject}</p>
+              </div>
+              <div className="flex gap-2">
+                <Badge variant="accent">TO: {broadcastRecipients?.toCount ?? 0} leader{(broadcastRecipients?.toCount ?? 0) !== 1 ? 's' : ''}</Badge>
+                <Badge variant="default">CC: {broadcastRecipients?.ccCount ?? 0} organizer{(broadcastRecipients?.ccCount ?? 0) !== 1 ? 's' : ''}</Badge>
+              </div>
+            </div>
+
+            <div className="flex gap-3 justify-end border-t border-slate-800 pt-4">
+              <Button variant="secondary" size="sm" onClick={() => setShowBroadcastModal(false)} disabled={broadcastSending}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={broadcastSending}
+                onClick={async () => {
+                  setBroadcastSending(true);
+                  try {
+                    const body: Record<string, string> = {
+                      subject: broadcastSubject.trim(),
+                      message: broadcastMessage.trim(),
+                    };
+                    if (broadcastActionUrl.trim()) body.actionUrl = broadcastActionUrl.trim();
+                    if (broadcastActionText.trim()) body.actionText = broadcastActionText.trim();
+
+                    const res = await api<{ ok: boolean; success: boolean; toCount: number; ccCount: number }>(
+                      `/admin/hackathons/${id}/broadcast`,
+                      {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                      }
+                    );
+                    if (res.ok && res.success) {
+                      toast.success(`Broadcast sent to ${res.toCount} leader(s), CC'd ${res.ccCount} organizer(s)`);
+                      setBroadcastSubject('');
+                      setBroadcastMessage('');
+                      setBroadcastActionUrl('');
+                      setBroadcastActionText('');
+                      setShowBroadcastModal(false);
+                    } else {
+                      toast.error('Broadcast failed — please try again');
+                    }
+                  } catch {
+                    toast.error('Failed to send broadcast');
+                  } finally {
+                    setBroadcastSending(false);
+                  }
+                }}
+              >
+                <Send className="size-3.5" />
+                {broadcastSending ? 'Sending…' : 'Confirm & Send'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ─── Submission Inspection Modal ─── */}
       {inspectingSub && (

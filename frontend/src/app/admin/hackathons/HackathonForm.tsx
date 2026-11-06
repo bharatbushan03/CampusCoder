@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CampusScopeSelector } from '@/components/ui/CampusScopeSelector';
 import { useAuth } from '@/lib/auth';
+import { DateTimePicker, DateTimeRangePicker } from '@/components/ui/DateTimePicker';
 import type { Hackathon } from '@/types/hackathons';
 
 function toLocalInput(iso?: string | null) {
@@ -201,26 +202,35 @@ export default function HackathonForm({
           </div>
         </div>
         <p className="text-xs text-emerald-300/80">{teamHint}</p>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-4 pt-2">
+          {/* Paired Starts At & Ends At with auto-advance from start to end */}
+          <DateTimeRangePicker
+            startValue={form.starts_at}
+            endValue={form.ends_at}
+            onStartChange={(val) => setField('starts_at', val)}
+            onEndChange={(val) => setField('ends_at', val)}
+            startLabel="Starts at"
+            endLabel="Ends at"
+            required
+          />
+
+          {/* Paired Registration Window with auto-advance from open to deadline */}
+          <DateTimeRangePicker
+            startValue={form.registration_opens_at}
+            endValue={form.registration_deadline}
+            onStartChange={(val) => setField('registration_opens_at', val)}
+            onEndChange={(val) => setField('registration_deadline', val)}
+            startLabel="Registration opens"
+            endLabel="Registration deadline"
+          />
+
+          {/* Problem statement release time */}
           <div>
-            <label className={labelClass}>Starts at</label>
-            <input type="datetime-local" required className={inputClass} value={form.starts_at} onChange={(e) => setField('starts_at', e.target.value)} />
-          </div>
-          <div>
-            <label className={labelClass}>Ends at</label>
-            <input type="datetime-local" required className={inputClass} value={form.ends_at} onChange={(e) => setField('ends_at', e.target.value)} />
-          </div>
-          <div>
-            <label className={labelClass}>Registration opens</label>
-            <input type="datetime-local" className={inputClass} value={form.registration_opens_at} onChange={(e) => setField('registration_opens_at', e.target.value)} />
-          </div>
-          <div>
-            <label className={labelClass}>Registration deadline</label>
-            <input type="datetime-local" className={inputClass} value={form.registration_deadline} onChange={(e) => setField('registration_deadline', e.target.value)} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Problem statement release time</label>
-            <input type="datetime-local" className={inputClass} value={form.ps_release_at} onChange={(e) => setField('ps_release_at', e.target.value)} />
+            <DateTimePicker
+              value={form.ps_release_at}
+              onChange={(val) => setField('ps_release_at', val)}
+              label="Problem statement release time"
+            />
             <p className="text-[11px] text-slate-500 mt-1">
               You can upload problem statements any time. Students only see them after this timestamp.
             </p>

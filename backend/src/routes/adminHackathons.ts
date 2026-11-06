@@ -1,3 +1,4 @@
+import React from 'react';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { type AuthedRequest } from '../middleware/auth';
@@ -8,6 +9,8 @@ import { upsertAzure, deleteAzure } from '../lib/azureDb';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
 import { organizerCanAccessHackathon } from '../lib/hackathonScope';
 import { evaluateHackathonSubmissions, buildExcelReport } from '../lib/hackathonAts';
+import { sendAppEmail, ADMIN_EMAIL } from '../lib/email';
+import { BroadcastEmail } from '../components/emails/BroadcastEmail';
 
 const router = Router();
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -610,6 +613,204 @@ router.get('/:id/evaluation/report', async (req: AuthedRequest, res: Response) =
     `attachment; filename="evaluation_${hackathon.slug}.xlsx"`
   );
   return res.send(buffer);
+});
+
+const hackathonBroadcastSchema = z.object({
+  subject: z.string().min(3, 'Subject must be at least 3 characters').max(200),
+  message: z.string().min(5, 'Message must be at least 5 characters').max(10000),
+  actionUrl: z.string().url('Invalid action URL').optional().or(z.literal('')),
+  actionText: z.string().max(50).optional().or(z.literal('')),
+});
+
+async function getHackathonOrganizerEmails(supabase: any, college?: string | null): Promise<string[]> {
+  try {
+    const { data: orgs } = await supabase
+      .from('profiles')
+      .select('email, role, college')
+      .in('role', ['admin', 'organizer']);
+
+    const normCollege = (college || '').trim().toUpperCase();
+    const matched = (orgs || []).filter((p: any) => {
+      if (!p.email) return false;
+      if (p.role === 'admin') return true;
+      if (!normCollege || normCollege === 'ALL') return true;
+      return (p.college || '').trim().toUpperCase() === normCollege;
+    });
+
+    const list = matched.map((p: any) => p.email.trim().toLowerCase());
+    if (ADMIN_EMAIL && ADMIN_EMAIL.includes('@')) {
+      list.push(ADMIN_EMAIL.trim().toLowerCase());
+    }
+    return Array.from(new Set(list));
+  } catch (err) {
+    console.warn('[Hackathon Broadcast] Failed to fetch organizers:', err);
+    return ADMIN_EMAIL ? [ADMIN_EMAIL.trim().toLowerCase()] : [];
+  }
+}
+
+async function getHackathonLeaders(supabase: any, hackathonId: string) {
+  // Query registered teams
+  const { data: teams } = await (supabase.from('hackathon_teams' as any) as any)
+    .select('id, name, leader_id, status')
+    .eq('hackathon_id', hackathonId)
+    .eq('status', 'registered');
+
+  if (!teams || teams.length === 0) {
+    return { teams: [], leaders: [] };
+  }
+
+  const teamIds = teams.map((t: any) => t.id);
+  const teamMap = new Map(teams.map((t: any) => [t.id, t.name]));
+
+  // Query members where role = 'leader'
+  const { data: members } = await (supabase.from('hackathon_team_members' as any) as any)
+    .select('id, team_id, email, full_name, role')
+    .eq('hackathon_id', hackathonId)
+    .eq('role', 'leader')
+    .in('team_id', teamIds);
+
+  const leaders = (members || []).map((m: any) => ({
+    id: m.id,
+    team_id: m.team_id,
+    team_name: teamMap.get(m.team_id) || 'Team',
+    email: m.email,
+    full_name: m.full_name,
+    role: 'leader',
+  }));
+
+  // Safeguard: Check if any registered team leader is not in hackathon_team_members
+  const coveredTeamIds = new Set(leaders.map((l: any) => l.team_id));
+  const missingTeams = teams.filter((t: any) => !coveredTeamIds.has(t.id));
+  if (missingTeams.length > 0) {
+    const missingLeaderIds = missingTeams.map((t: any) => t.leader_id).filter(Boolean);
+    if (missingLeaderIds.length > 0) {
+      const { data: profs } = await supabase
+        .from('profiles')
+        .select('id, email, full_name')
+        .in('id', missingLeaderIds);
+      const profMap = new Map((profs || []).map((p: any) => [p.id, p]));
+      for (const mt of missingTeams) {
+        const p: any = profMap.get(mt.leader_id);
+        if (p && p.email) {
+          leaders.push({
+            id: p.id,
+            team_id: mt.id,
+            team_name: mt.name,
+            email: p.email,
+            full_name: p.full_name || 'Team Leader',
+            role: 'leader',
+          });
+        }
+      }
+    }
+  }
+
+  return { teams, leaders };
+}
+
+// GET /:id/broadcast-recipients
+// Returns registered student leaders (TO) and organizers (CC)
+router.get('/:id/broadcast-recipients', async (req: AuthedRequest, res: Response) => {
+  const parsedId = idSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
+    return res.status(400).json({ ok: false, error: 'Invalid id' });
+  }
+
+  const loaded = await loadHackathonForStaff(req, parsedId.data);
+  if (loaded.error === 'forbidden') {
+    return res.status(403).json({ ok: false, error: 'Forbidden' });
+  }
+  if (!loaded.data) {
+    return res.status(404).json({ ok: false, error: 'Hackathon not found' });
+  }
+
+  const hackathon = loaded.data;
+  const supabase = createAdminClient();
+
+  const { teams, leaders } = await getHackathonLeaders(supabase, hackathon.id);
+  const leaderEmails = Array.from(
+    new Set(leaders.map((l: any) => l.email?.trim().toLowerCase()).filter(Boolean))
+  ) as string[];
+
+  const organizerEmails = await getHackathonOrganizerEmails(supabase, hackathon.college);
+
+  return res.json({
+    ok: true,
+    hackathonTitle: hackathon.title,
+    hackathonCollege: hackathon.college,
+    registeredTeamsCount: teams.length,
+    toCount: leaderEmails.length,
+    ccCount: organizerEmails.length,
+    toRecipients: leaderEmails,
+    ccRecipients: organizerEmails,
+    leaders,
+  });
+});
+
+// POST /:id/broadcast
+// Sends broadcast email: TO = student leaders ONLY, CC = organizers
+router.post('/:id/broadcast', async (req: AuthedRequest, res: Response) => {
+  const parsedId = idSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
+    return res.status(400).json({ ok: false, error: 'Invalid id' });
+  }
+
+  const loaded = await loadHackathonForStaff(req, parsedId.data);
+  if (loaded.error === 'forbidden') {
+    return res.status(403).json({ ok: false, error: 'Forbidden' });
+  }
+  if (!loaded.data) {
+    return res.status(404).json({ ok: false, error: 'Hackathon not found' });
+  }
+
+  const parsedBody = hackathonBroadcastSchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    return res.status(400).json({ ok: false, error: parsedBody.error.issues[0].message });
+  }
+
+  const hackathon = loaded.data;
+  const supabase = createAdminClient();
+
+  const { leaders } = await getHackathonLeaders(supabase, hackathon.id);
+  const leaderEmails = Array.from(
+    new Set(leaders.map((l: any) => l.email?.trim().toLowerCase()).filter(Boolean))
+  ) as string[];
+
+  if (leaderEmails.length === 0) {
+    return res.status(400).json({
+      ok: false,
+      error: 'No registered team leaders found for this hackathon to receive emails.',
+    });
+  }
+
+  const organizerEmails = await getHackathonOrganizerEmails(supabase, hackathon.college);
+
+  const emailResult = await sendAppEmail({
+    to: leaderEmails, // ONLY student leaders in TO
+    cc: organizerEmails.length > 0 ? organizerEmails : undefined, // ALL organizers in CC
+    subject: `[${hackathon.title}] ${parsedBody.data.subject}`,
+    react: React.createElement(BroadcastEmail, {
+      badgeTitle: 'Hackathon Leader Update',
+      title: parsedBody.data.subject,
+      recipientTypeLabel: 'Team Leader',
+      message: parsedBody.data.message,
+      actionUrl: parsedBody.data.actionUrl || undefined,
+      actionText: parsedBody.data.actionText || 'View Hackathon',
+      college: hackathon.college || undefined,
+    }),
+    plainText: `${parsedBody.data.subject}\n\n${parsedBody.data.message}${
+      parsedBody.data.actionUrl ? `\n\nLink: ${parsedBody.data.actionUrl}` : ''
+    }`,
+  });
+
+  return res.json({
+    ok: true,
+    success: emailResult.success,
+    toCount: leaderEmails.length,
+    ccCount: organizerEmails.length,
+    toRecipients: leaderEmails,
+    ccRecipients: organizerEmails,
+  });
 });
 
 export { router as adminHackathonsRouter };

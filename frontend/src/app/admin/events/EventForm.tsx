@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import {
   Terminal, Lock, Unlock, Upload, X, Plus, Trash2, Mail, User, Users,
-  Briefcase, AlignLeft, Globe, Loader2, AlertTriangle, Calendar, Clock, Link2, Info,
+  Briefcase, AlignLeft, Globe, Loader2, AlertTriangle, Link2, Info,
   Camera, Archive, FileArchive, CheckCircle2, Download, Shield
 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -14,6 +14,7 @@ import { eventSchema } from '@/lib/validation';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { CollegeSelect } from '@/components/ui/CollegeSelect';
+import { DateTimePicker, DateTimeRangePicker } from '@/components/ui/DateTimePicker';
 
 interface Speaker {
   id?: string;
@@ -788,43 +789,22 @@ export default function EventForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div>
-            <label htmlFor="eventform-date" className={labelClass}>
-              <Calendar className="size-3.5 inline mr-1" /> Date *
-            </label>
-            <input id="eventform-date"
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label htmlFor="eventform-start" className={labelClass}>
-              <Clock className="size-3.5 inline mr-1" /> Start Time *
-            </label>
-            <input id="eventform-start"
-              type="time"
-              required
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label htmlFor="eventform-end" className={labelClass}>
-              <Clock className="size-3.5 inline mr-1" /> End Time *
-            </label>
-            <input id="eventform-end"
-              type="time"
-              required
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-              className={inputClass}
-            />
-          </div>
+        {/* Paired Event Schedule: Date, Start Time & End Time */}
+        <div className="space-y-4">
+          <DateTimeRangePicker
+            startValue={date && startTime ? `${date}T${startTime}` : ''}
+            endValue={date && endTime ? `${date}T${endTime}` : ''}
+            onStartChange={(val) => {
+              setDate(val.slice(0, 10));
+              setStartTime(val.slice(11, 16));
+            }}
+            onEndChange={(val) => {
+              setEndTime(val.slice(11, 16));
+            }}
+            startLabel="Event Date & Start Time"
+            endLabel="Event End Time"
+            required
+          />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -842,12 +822,10 @@ export default function EventForm({
             <HelpText text="Google Meet, Zoom, or physical venue address for offline events" />
           </div>
           <div>
-            <label htmlFor="eventform-reg-deadline" className={labelClass}>Registration Deadline</label>
-            <input id="eventform-reg-deadline"
-              type="datetime-local"
+            <DateTimePicker
               value={registrationDeadline}
-              onChange={(e) => setRegistrationDeadline(e.target.value)}
-              className={inputClass}
+              onChange={(val) => setRegistrationDeadline(val)}
+              label="Registration Deadline"
             />
             <HelpText text="Leave empty to allow registration until event start" />
           </div>
