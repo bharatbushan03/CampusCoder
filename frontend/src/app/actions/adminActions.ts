@@ -4,7 +4,8 @@ import { serverApi } from '@/lib/serverApi';
 import { 
   eventSchema, 
   resourceSchema, 
-  competitionSchema, 
+  competitionSchema,
+  hackathonSchema,
   noteSchema,
   noteFolderSchema,
   batchNotesSchema,
@@ -164,6 +165,27 @@ export async function deleteStudent(id: string) {
     method: 'DELETE',
   });
 
+  return { success: true };
+}
+
+export async function createHackathon(payload: z.infer<typeof hackathonSchema>) {
+  const result = await serverApi<{ ok: boolean; hackathon: any }>('/admin/hackathons', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return { success: true, hackathon: result.hackathon };
+}
+
+export async function updateHackathon(id: string, payload: z.infer<typeof hackathonSchema>) {
+  const result = await serverApi<{ ok: boolean; hackathon: any }>(`/admin/hackathons/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return { success: true, hackathon: result.hackathon };
+}
+
+export async function deleteHackathon(id: string) {
+  await serverApi(`/admin/hackathons/${id}`, { method: 'DELETE' });
   return { success: true };
 }
 

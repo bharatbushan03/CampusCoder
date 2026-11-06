@@ -87,7 +87,7 @@ export const Footer: React.FC = React.memo(function Footer() {
           <div className="space-y-4">
             <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-500">Navigation</h4>
             <ul className="space-y-2.5">
-              {['Home', 'Events', 'Workshops', 'Resources', 'About', 'Archive'].map((item) => (
+              {['Home', 'Events', 'Hackathons', 'Workshops', 'Resources', 'About', 'Archive'].map((item) => (
                 <li key={item}>
                   <Link 
                     href={item === 'Home' ? '/' : (item === 'Archive' ? '/events/archive' : `/${item.toLowerCase()}`)} 

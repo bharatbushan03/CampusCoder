@@ -90,7 +90,26 @@ Fetches curated external developer roadmaps and cheat sheets.
 
 ---
 
-### 3. Student Project Showcase
+### 3. Hackathons
+
+#### `GET /api/hackathons`
+Lists published campus hackathons scoped to the caller's organization when signed in.
+
+#### `GET /api/hackathons/:slug`
+Returns a hackathon page. Problem statements are included only after `ps_release_at`.
+
+#### `GET /api/hackathons/:slug/lookup-student?q=` *(Authenticated)*
+Looks up CampusCoder students by email or name. Results are limited to the hackathon's campus and require a valid name + email.
+
+#### `POST /api/hackathons/:slug/register` *(Authenticated)*
+Registers a team. `team_size` must fall in the configured range. For size > 1, `teammate_emails` must be existing CampusCoder accounts on the same campus.
+
+#### Admin: `/api/admin/hackathons`
+CRUD for hackathon pages, team rosters, and problem-statement uploads (visible to students only after release time).
+
+---
+
+### 4. Student Project Showcase
 
 #### `GET /api/showcase`
 Fetches approved student showcase projects.

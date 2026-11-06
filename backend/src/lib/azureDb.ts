@@ -289,6 +289,44 @@ export async function initAzureTables(): Promise<boolean> {
         is_active boolean DEFAULT true NOT NULL,
         created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS public.hackathons (
+        id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+        title text NOT NULL,
+        slug text UNIQUE NOT NULL,
+        short_description text,
+        full_description text,
+        college text NOT NULL DEFAULT 'MIET',
+        club_id uuid,
+        mode text NOT NULL DEFAULT 'offline',
+        min_team_size integer NOT NULL DEFAULT 1,
+        max_team_size integer NOT NULL DEFAULT 4,
+        registration_opens_at timestamp with time zone,
+        registration_deadline timestamp with time zone,
+        starts_at timestamp with time zone NOT NULL,
+        ends_at timestamp with time zone NOT NULL,
+        ps_release_at timestamp with time zone,
+        banner_url text,
+        venue text,
+        prize_pool text,
+        rules text,
+        status text NOT NULL DEFAULT 'draft',
+        created_by uuid,
+        created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
+        updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS public.hackathon_problem_statements (
+        id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+        hackathon_id uuid NOT NULL,
+        title text NOT NULL,
+        description text,
+        file_url text,
+        track text,
+        created_by uuid,
+        created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
+        updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
+      );
     `);
 
     console.log('[Azure DB] Large-object tables verified / initialized successfully.');

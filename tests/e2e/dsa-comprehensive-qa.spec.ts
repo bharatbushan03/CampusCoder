@@ -163,7 +163,8 @@ test.describe('DSA Challenge Comprehensive QA Testing', () => {
       const color = style.color;
       const numbers = color.match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
       // rgb(): all channels are 0-255; oklch()/color(srgb): first value is 0-1 lightness
-      return color.startsWith('rgb') ? numbers : [numbers[0] * 255 ?? 0, numbers[0] * 255 ?? 0, numbers[0] * 255 ?? 0];
+      const channel = (numbers[0] ?? 0) * 255;
+      return color.startsWith('rgb') ? numbers : [channel, channel, channel];
     });
     expect(heroColor.length).toBe(3);
     expect(Math.min(...heroColor)).toBeGreaterThanOrEqual(220); // Light text for dark background

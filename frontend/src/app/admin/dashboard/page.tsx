@@ -88,7 +88,32 @@ export default function AdminDashboardPage() {
       if (isManual) toast.success('Analytics refreshed');
     } catch (err: any) {
       console.error('Failed to load analytics:', err);
-      toast.error('Failed to load analytics from database');
+      toast.error(err?.message || 'Failed to load analytics from database');
+      setData((prev) => prev ?? {
+        ok: false,
+        summary: {
+          totalStudents: 0,
+          totalAdmins: 0,
+          totalOrganizers: 0,
+          totalEvents: 0,
+          publishedEvents: 0,
+          completedEvents: 0,
+          totalRegistrations: 0,
+          attendedCount: 0,
+          attendanceRate: 0,
+        },
+        timeline: [],
+        eventsByType: [],
+        eventsByStatus: [],
+        topEvents: [],
+        topColleges: [],
+        topBranches: [],
+        yearDistribution: [],
+        codingLevels: [],
+        preferredLanguages: [],
+        recentRegistrations: [],
+        recentSignups: [],
+      });
     } finally {
       setLoading(false);
       if (isManual) setRefreshing(false);

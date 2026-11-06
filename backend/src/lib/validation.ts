@@ -135,6 +135,50 @@ export const noteSchema = z.object({
   is_active: z.boolean().default(true),
 });
 
+export const hackathonSchema = z.object({
+  title: z.string().min(5, 'Title must be at least 5 characters').max(200),
+  slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric and hyphens only'),
+  short_description: z.string().max(300).nullable().optional(),
+  full_description: z.string().max(8000).nullable().optional(),
+  college: z.string().min(2).max(200).optional().default('MIET'),
+  club_id: uuidSchema.nullable().optional(),
+  mode: z.enum(['online', 'offline', 'hybrid']).default('offline'),
+  min_team_size: z.number().int().min(1).max(10).default(1),
+  max_team_size: z.number().int().min(1).max(10).default(4),
+  registration_opens_at: z.string().nullable().optional(),
+  registration_deadline: z.string().nullable().optional(),
+  starts_at: z.string().min(5, 'Start time is required'),
+  ends_at: z.string().min(5, 'End time is required'),
+  ps_release_at: z.string().nullable().optional(),
+  banner_url: z.url().or(z.literal('')).nullable().optional(),
+  venue: z.string().max(250).nullable().optional(),
+  prize_pool: z.string().max(200).nullable().optional(),
+  rules: z.string().max(8000).nullable().optional(),
+  status: z.enum(['draft', 'published', 'closed', 'completed', 'cancelled']).default('draft'),
+}).refine((data) => data.min_team_size <= data.max_team_size, {
+  message: 'Minimum team size cannot be greater than maximum team size',
+  path: ['min_team_size'],
+}).refine((data) => new Date(data.ends_at) > new Date(data.starts_at), {
+  message: 'End time must be after start time',
+  path: ['ends_at'],
+});
+
+export const hackathonProblemStatementSchema = z.object({
+  title: z.string().min(3, 'Problem title is required').max(200),
+  description: z.string().max(8000).nullable().optional(),
+  file_url: z.url().or(z.literal('')).nullable().optional(),
+  track: z.string().max(100).nullable().optional(),
+}).refine((data) => Boolean((data.description || '').trim() || (data.file_url || '').trim()), {
+  message: 'Add a problem description or upload a file',
+  path: ['description'],
+});
+
+export const hackathonRegisterSchema = z.object({
+  team_name: z.string().min(2, 'Team name must be at least 2 characters').max(80),
+  team_size: z.number().int().min(1).max(10),
+  teammate_emails: z.array(z.email()).default([]),
+});
+
 export const batchNotesSchema = z.object({
   code: z.string().min(2).max(50),
   subject: z.string().max(150).optional().nullable(),

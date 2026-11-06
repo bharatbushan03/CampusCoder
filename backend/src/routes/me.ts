@@ -27,13 +27,18 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
   }
 
   const supabase = createUserClient(getUserAccessToken(req) || '');
-  const [profileResult, registrationsResult] = await Promise.all([
+  const admin = createAdminClient();
+  const [profileResult, registrationsResult, hackathonMemberships] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', req.user.id).single(),
     supabase
       .from('registrations')
       .select('*, events(*)')
       .eq('email', req.user.email || '')
       .order('registered_at', { ascending: false }),
+    admin
+      .from('hackathon_team_members')
+      .select('id, role, team_id, hackathon_id, hackathon_teams(id, name, team_size, status, hackathons(id, title, slug, starts_at, ends_at, status, college))')
+      .eq('user_id', req.user.id),
   ]);
 
   if (profileResult.error) {
@@ -44,6 +49,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     ok: true,
     profile: profileResult.data,
     registrations: registrationsResult.error ? [] : registrationsResult.data,
+    hackathon_teams: hackathonMemberships.error ? [] : hackathonMemberships.data || [],
   });
 });
 

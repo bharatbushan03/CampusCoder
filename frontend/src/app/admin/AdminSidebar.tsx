@@ -21,6 +21,7 @@ import {
   UserCheck,
   Sparkles,
   Trophy,
+  Code2,
   GraduationCap,
   Shield,
   Building2,
@@ -46,6 +47,7 @@ const adminNavGroups = [
     links: [
       { label: 'Campuses', href: '/admin/campuses', icon: Building2 },
       { label: 'All Events', href: '/admin/events', icon: Calendar },
+      { label: 'Hackathons', href: '/admin/hackathons', icon: Code2 },
       { label: 'All Registrations', href: '/admin/registrations', icon: Users },
       { label: 'Students Directory', href: '/admin/students', icon: UserCheck },
       { label: 'Notes (PDFs)', href: '/admin/notes', icon: GraduationCap },
@@ -75,6 +77,7 @@ const organizerNavGroups = [
     label: 'Chapter Operations',
     links: [
       { label: 'Chapter Events', href: '/admin/events', icon: Calendar },
+      { label: 'Hackathons', href: '/admin/hackathons', icon: Code2 },
       { label: 'Event RSVPs', href: '/admin/registrations', icon: Users },
       { label: 'Students Directory', href: '/admin/students', icon: UserCheck },
       { label: 'Chapter Resources', href: '/admin/resources', icon: BookOpen },

@@ -1,4 +1,4 @@
-const SUPABASE_FETCH_TIMEOUT_MS = 5000;
+const SUPABASE_FETCH_TIMEOUT_MS = 15000;
 
 export function fetchWithTimeout(input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) {
   const controller = new AbortController();

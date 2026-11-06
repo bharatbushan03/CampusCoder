@@ -1,16 +1,12 @@
 {
   "compilerOptions": {
     "target": "ES2017",
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": false,
     "noEmit": true,
-    "incremental": false,
+    "incremental": true,
     "module": "esnext",
     "esModuleInterop": true,
     "moduleResolution": "bundler",
@@ -19,23 +15,17 @@
     "jsx": "preserve",
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./frontend/src/*"
-      ]
+      "@/*": ["./frontend/src/*"]
     }
   },
   "include": [
     "*.ts",
     "*.d.ts",
-    "tests/**/*.ts",
-    "frontend/src/**/*.ts",
-    "frontend/src/**/*.tsx",
-    "backend/src/**/*.ts",
-    "backend/src/**/*.tsx"
+    "tests/**/*.ts"
   ],
   "exclude": [
     "node_modules",
-    "frontend/.next",
-    "backend/dist"
+    "frontend",
+    "backend"
   ]
 }

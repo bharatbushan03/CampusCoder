@@ -33,6 +33,7 @@ To apply the database schema, follow these steps in your **Supabase Dashboard**:
 | 16 | `20260830000000_create_competitions.sql` | Creates `competitions` table for university coding challenges and hackathons. |
 | 17 | `20260830000001_create_notes.sql` | Creates `notes` table for engineering course handbooks and study notes. |
 | 18 | `20260902000000_add_event_photos.sql` | Adds `photos text[] DEFAULT '{}'` to `events` table for photo galleries. |
+| 19 | `20261030000000_create_hackathons.sql` | Hosted hackathon pages, team registration, and gated problem statements. |
 
 5. Copy the SQL content from each file, paste it into the editor, and click **Run** (or `Ctrl + Enter`).
 6. Confirm `Success. No rows returned.` after each file before running the next.

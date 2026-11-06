@@ -11,6 +11,7 @@ import { useAuth } from '@/lib/auth';
 
 const navLinks = [
   { label: 'Sprints', href: '/events' },
+  { label: 'Hackathons', href: '/hackathons' },
   { label: 'Workshops', href: '/workshops' },
   { label: 'Resources', href: '/resources' },
   { label: 'Showcase', href: '/showcase' },

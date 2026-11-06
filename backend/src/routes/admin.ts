@@ -23,10 +23,12 @@ import { getAllClubs, getDefaultClub } from '../lib/clubsHelper';
 import { DEFAULT_CLUB_ID } from '../constants/clubs';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
 import { getSystemTelemetry } from '../lib/systemMonitor';
+import { adminHackathonsRouter } from './adminHackathons';
 
 const router = Router();
 
 router.use(requireAuth, requireRole('admin', 'organizer'));
+router.use('/hackathons', adminHackathonsRouter);
 
 function sanitizeText(text: string) {
   if (!text) return text;
@@ -173,15 +175,19 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
   ]);
 
   if (profilesRes.error || eventsRes.error || registrationsRes.error) {
-    return res.status(500).json({ ok: false, error: 'Failed to compute analytics' });
+    console.error('[Admin analytics] query failed', {
+      profiles: profilesRes.error?.message || profilesRes.error,
+      events: eventsRes.error?.message || eventsRes.error,
+      registrations: registrationsRes.error?.message || registrationsRes.error,
+    });
   }
 
   const clubsMap = new Map(allClubs.map((c) => [c.id, c]));
   const defaultClub = getDefaultClub();
 
-  let profiles = profilesRes.data || [];
-  let events = eventsRes.data || [];
-  let registrations = registrationsRes.data || [];
+  let profiles = profilesRes.error ? [] : (profilesRes.data || []);
+  let events = eventsRes.error ? [] : (eventsRes.data || []);
+  let registrations = registrationsRes.error ? [] : (registrationsRes.data || []);
 
   if (!isGlobalAdmin) {
     events = events.filter((ev: any) => (ev.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());

@@ -133,6 +133,13 @@ export default function StudentDashboard() {
   const [dataLoading, setDataLoading] = useState(true);
   const [profile, setProfile] = useState<ProfileType | null>(null);
   const [registrations, setRegistrations] = useState<RegistrationType[]>([]);
+  const [hackathonTeams, setHackathonTeams] = useState<Array<{
+    role: string;
+    hackathon_teams?: {
+      name?: string;
+      hackathons?: { title?: string; slug?: string; starts_at?: string };
+    } | null;
+  }>>([]);
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed'>('upcoming');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -183,7 +190,18 @@ export default function StudentDashboard() {
 
   const loadDashboardData = async () => {
     try {
-      const data = await api<{ ok: boolean; profile: ProfileType | null; registrations: RegistrationType[] }>('/me');
+      const data = await api<{
+        ok: boolean;
+        profile: ProfileType | null;
+        registrations: RegistrationType[];
+        hackathon_teams?: Array<{
+          role: string;
+          hackathon_teams?: {
+            name?: string;
+            hackathons?: { title?: string; slug?: string; starts_at?: string };
+          } | null;
+        }>;
+      }>('/me');
       if (data.profile) {
         setProfile(data.profile);
         setEditForm({
@@ -195,6 +213,7 @@ export default function StudentDashboard() {
         });
       }
       setRegistrations(data.registrations || []);
+      setHackathonTeams(data.hackathon_teams || []);
     } catch (err) {
       console.error('Error loading dashboard data:', err);
       toast.error('Failed to load dashboard data');
@@ -558,6 +577,24 @@ export default function StudentDashboard() {
               </div>
             </div>
           </Card>
+
+          {hackathonTeams.length > 0 && (
+            <Card className="p-8 border-slate-800 bg-slate-900/40 space-y-4">
+              <h2 className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-emerald-500/80">Hackathon teams</h2>
+              <ul className="space-y-3">
+                {hackathonTeams.map((row, index) => {
+                  const event = row.hackathon_teams?.hackathons;
+                  return (
+                    <li key={`${event?.slug || 'team'}-${index}`} className="text-sm text-slate-300">
+                      <Link href={event?.slug ? `/hackathons/${event.slug}` : '/hackathons'} className="hover:text-emerald-400">
+                        {event?.title || 'Hackathon'} · {row.hackathon_teams?.name || 'Team'} ({row.role})
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+          )}
 
           {/* Academic Notes Vault Quick Card */}
           <Card className="p-8 border-slate-800 bg-cyan-500/5 space-y-4 hover:border-cyan-500/30 transition-all">
