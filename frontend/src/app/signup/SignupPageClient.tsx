@@ -21,6 +21,8 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { CollegeSelect } from '@/components/ui/CollegeSelect';
 import { useAuth } from '@/lib/auth';
+import { passwordPolicyError } from '@/lib/validation';
+import { PasswordRules } from '@/components/auth/PasswordRules';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -90,8 +92,9 @@ export default function SignupPage() {
       setErrorMsg('Please fill out all required fields.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    const passwordError = passwordPolicyError(password);
+    if (passwordError) {
+      setErrorMsg(passwordError);
       return;
     }
 
@@ -329,10 +332,12 @@ export default function SignupPage() {
                       required
                       placeholder="••••••••"
                       value={password}
+                      autoComplete="new-password"
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-emerald-500/50 transition-colors"
                     />
                   </div>
+                  <PasswordRules password={password} />
                 </div>
 
                 {/* Graduation Year */}

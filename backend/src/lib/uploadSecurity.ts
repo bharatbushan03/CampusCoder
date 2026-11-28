@@ -31,6 +31,24 @@ export function validateMagicBytes(buffer: Buffer, expectedType: 'image' | 'pdf'
   return isJpg || isPng || isWebp;
 }
 
+/** Avatar and other public image uploads. Accepts real image bytes, including GIF, AVIF, and HEIC. */
+export function isAllowedImageBuffer(buffer: Buffer): boolean {
+  if (!buffer || buffer.length < 4) return false;
+  if (validateMagicBytes(buffer, 'image')) return true;
+
+  if (buffer.length >= 6) {
+    const gif = buffer.subarray(0, 6).toString('ascii');
+    if (gif === 'GIF87a' || gif === 'GIF89a') return true;
+  }
+
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buffer.subarray(8, 12).toString('ascii').toLowerCase();
+    return brand === 'avif' || brand === 'avis' || brand === 'heic' || brand === 'heif' || brand === 'mif1' || brand === 'msf1';
+  }
+
+  return false;
+}
+
 export function generateSecureFilename(originalName: string, forcedExtension?: string): string {
   const ext = (forcedExtension || path.extname(originalName))
     .replace(/[^a-zA-Z0-9]/g, '')

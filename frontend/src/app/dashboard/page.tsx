@@ -28,6 +28,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { EVENT_DATE_LABEL, EVENT_TIME_LABEL } from '@/lib/eventSchedule';
 import { toast } from 'sonner';
+import { SecurityActivity } from '@/components/dashboard/SecurityActivity';
 
 type ProfileType = {
   id: string;
@@ -633,6 +634,13 @@ export default function StudentDashboard() {
 
 {/* RIGHT COLUMN */}
         <div className="lg:col-span-2 space-y-8">
+          <SecurityActivity
+            onSessionRevoked={async () => {
+              await logout();
+              router.push('/login');
+              toast.success('Signed out. Reset your password before signing in again if this was not you.');
+            }}
+          />
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div className="flex items-center gap-3">
               <div className="h-10 w-1 bg-emerald-500 rounded-full shadow-[0_0_10px_rgba(16,185,129,0.4)]"></div>

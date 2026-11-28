@@ -48,13 +48,6 @@ export default function HackathonsPageClient() {
         </div>
       </AnimatedSection>
 
-      {isDemoData && !loading && (
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 font-mono">
-          <Sparkles className="size-4 shrink-0 text-emerald-400" />
-          <span>Preview Mode: Showing interactive sample hackathons. Click any hackathon to explore details, problem statements, and team registration.</span>
-        </div>
-      )}
-
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <SkeletonCard />

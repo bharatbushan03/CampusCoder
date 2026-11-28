@@ -10,6 +10,8 @@ import { OtpVerificationEmail } from '../components/emails/OtpVerificationEmail'
 import { PasswordResetEmail } from '../components/emails/PasswordResetEmail';
 import { authRateLimiter } from '../middleware/rateLimit';
 import { appCache } from '../lib/cache';
+import { newPasswordSchema } from '../lib/security/passwordPolicy';
+import { recordSecurityEvent } from '../lib/security/auditLog';
 
 const router = Router();
 
@@ -31,7 +33,7 @@ const signupSchema = z.object({
     .min(1, 'Email is required')
     .transform((val) => val.trim().toLowerCase())
     .pipe(z.string().email('Invalid email address')),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: newPasswordSchema,
   fullName: z.string().min(2, 'Name is required'),
   college: z.string().min(2, 'College name is required'),
   branch: z.string().min(2, 'Branch is required'),
@@ -66,7 +68,7 @@ const forgotPasswordSchema = z.object({
 });
 
 const resetPasswordSchema = z.object({
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: newPasswordSchema,
   accessToken: z.string().optional(),
   email: z
     .string()
@@ -140,6 +142,18 @@ async function cleanupOrphanAuthUser(email: string): Promise<boolean> {
   }
 }
 
+async function recordFailedLogin(req: Request, email: string) {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
+    if (data?.id) {
+      await recordSecurityEvent(req, data.id, 'login_failure');
+    }
+  } catch (err) {
+    console.warn('[Auth] Failed-login audit skipped:', err);
+  }
+}
+
 router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -154,6 +168,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     });
 
     if (error || !data.session) {
+      void recordFailedLogin(req, parsed.data.email);
       return res.status(401).json({ ok: false, error: 'Invalid email or password' });
     }
 
@@ -167,6 +182,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
 
     const user = { id: data.user.id, email: data.user.email };
     await appCache.set(`auth_session:${data.session.access_token}`, { user, profile }, 60, ['auth_sessions']);
+    await recordSecurityEvent(req, data.user.id, 'login_success');
 
     return res.json({
       ok: true,
@@ -350,6 +366,7 @@ router.post('/signup/verify-otp', authRateLimiter, async (req: Request, res: Res
 
     if (sessionData?.session) {
       setSessionCookies(res, sessionData.session.access_token, sessionData.session.refresh_token);
+      await recordSecurityEvent(req, createdUser.user.id, 'login_success');
     }
 
     const profile = await loadProfile(createdUser.user.id);
@@ -446,9 +463,13 @@ router.post('/signup', (_req: Request, res: Response) => {
   });
 });
 
-router.post('/logout', (req: Request, res: Response) => {
+router.post('/logout', async (req: Request, res: Response) => {
   const accessToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
   if (accessToken) {
+    const cached = await appCache.get<{ user?: { id?: string } }>(`auth_session:${accessToken}`);
+    if (cached?.user?.id) {
+      await recordSecurityEvent(req, cached.user.id, 'logout');
+    }
     invalidateAuthSession(accessToken);
   }
   clearSessionCookies(res);
@@ -484,9 +505,9 @@ router.post('/forgot-password', authRateLimiter, async (req: Request, res: Respo
       .maybeSingle();
 
     if (!profile) {
-      return res.status(404).json({
-        ok: false,
-        error: 'No account found with this email address. Please check your spelling or sign up for a new account.',
+      return res.json({
+        ok: true,
+        message: 'If an account exists for that email, a reset code has been sent.',
       });
     }
 
@@ -541,10 +562,11 @@ router.post('/forgot-password', authRateLimiter, async (req: Request, res: Respo
     }
 
 
+    await recordSecurityEvent(req, userId, 'password_reset_requested');
+
     return res.json({
       ok: true,
-      message: 'Password reset code sent to your email.',
-      email,
+      message: 'If an account exists for that email, a reset code has been sent.',
     });
   } catch (err: any) {
     console.error('Forgot password error:', err);
@@ -605,6 +627,8 @@ router.post('/reset-password', authRateLimiter, async (req: Request, res: Respon
     if (updateError) {
       return res.status(400).json({ ok: false, error: updateError.message });
     }
+
+    await recordSecurityEvent(req, targetUserId, 'password_reset');
 
     if (accessToken) {
       invalidateAuthSession(accessToken);

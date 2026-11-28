@@ -3,9 +3,12 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import convert from 'heic-convert';
-import { requireAuth, type AuthedRequest } from '../middleware/auth';
+import { requireAuth, invalidateAuthSession, type AuthedRequest } from '../middleware/auth';
 import { createUserClient, getUserAccessToken } from '../middleware/auth';
 import { createAdminClient } from '../utils/supabase/admin';
+import { clearSessionCookies } from '../lib/session';
+import { isAllowedImageBuffer } from '../lib/uploadSecurity';
+import { recordSecurityEvent, securityAudit } from '../lib/security/auditLog';
 import { isAzureStorageConfigured, uploadToAzureBlob } from '../lib/azureStorage';
 import { ensureCollegeExists } from '../lib/collegesHelper';
 
@@ -53,6 +56,27 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
   });
 });
 
+router.get('/security', async (req: AuthedRequest, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({ ok: false, error: 'Authentication required' });
+  }
+  const events = await securityAudit.list(req.user.id, 20);
+  return res.json({ ok: true, events });
+});
+
+router.post('/security/revoke', async (req: AuthedRequest, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({ ok: false, error: 'Authentication required' });
+  }
+  await recordSecurityEvent(req, req.user.id, 'session_revoked');
+  const accessToken = getUserAccessToken(req);
+  if (accessToken) {
+    await invalidateAuthSession(accessToken);
+  }
+  clearSessionCookies(res);
+  return res.json({ ok: true });
+});
+
 router.put('/', async (req: Request, res: Response) => {
   const parsed = profileSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -90,10 +114,12 @@ router.put('/', async (req: Request, res: Response) => {
       if (fallbackErr) {
         return res.status(500).json({ ok: false, error: 'Failed to update profile' });
       }
+      await recordSecurityEvent(authedReq, authedReq.user.id, 'profile_update');
       return res.json({ ok: true });
     }
     return res.status(500).json({ ok: false, error: 'Failed to update profile' });
   }
+  await recordSecurityEvent(authedReq, authedReq.user.id, 'profile_update');
   return res.json({ ok: true });
 });
 
@@ -179,6 +205,10 @@ router.post('/avatar', avatarUpload.single('file'), async (req: Request, res: Re
     }
   }
 
+  if (!isAllowedImageBuffer(buffer)) {
+    return res.status(400).json({ ok: false, error: 'File content does not match an allowed image type.' });
+  }
+
   const ext = avatarExt(mimetype, originalname);
   const userId = authedReq.user.id;
   const fileName = `avatars/${userId}-${Date.now()}.${ext}`;
@@ -233,6 +263,8 @@ router.post('/avatar', avatarUpload.single('file'), async (req: Request, res: Re
   } catch (dbErr: any) {
     console.warn('[Avatar] DB update warning:', dbErr.message);
   }
+
+  await recordSecurityEvent(authedReq, userId, 'avatar_update');
 
   return res.json({
     ok: true,

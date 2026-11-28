@@ -138,6 +138,8 @@ export function isOriginAllowed(
  * Validates Origin and Referer on state-modifying requests (POST, PUT, PATCH, DELETE).
  * Provides CSRF defense for session-cookie authenticated endpoints.
  */
+export const CSRF_DENIED_MESSAGE = 'CSRF validation failed: Untrusted origin.';
+
 export function verifyCsrf(req: Request, res: Response, next: NextFunction) {
   const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
   if (safeMethods.has(req.method)) {
@@ -182,10 +184,7 @@ export function verifyCsrf(req: Request, res: Response, next: NextFunction) {
         `[CSRF] Untrusted origin blocked: "${originHost}". Configured allowed origins: [${allowedOrigins.join(', ')}]. Please configure FRONTEND_URL or CORS_ALLOWED_ORIGINS in your backend environment variables.`
       );
     }
-    return res.status(403).json({
-      ok: false,
-      error: `CSRF validation failed: Untrusted origin (${originHost}). Configured allowed: [${allowedOrigins.join(', ')}]`,
-    });
+    return res.status(403).json({ ok: false, error: CSRF_DENIED_MESSAGE });
   }
 
   next();

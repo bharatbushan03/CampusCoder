@@ -5,7 +5,12 @@
 
 import 'dotenv/config';
 import JSZip from 'jszip';
-import { validateMagicBytes, generateSecureFilename } from '../src/lib/uploadSecurity';
+import { validateMagicBytes, generateSecureFilename, isAllowedImageBuffer } from '../src/lib/uploadSecurity';
+import { MemoryRateLimitStore } from '../src/lib/security/rateLimitStore';
+import { SecurityAuditLog } from '../src/lib/security/auditLog';
+import { maskClientIp, summarizeUserAgent } from '../src/lib/security/clientHint';
+import { newPasswordSchema } from '../src/lib/security/passwordPolicy';
+import { CSRF_DENIED_MESSAGE } from '../src/middleware/csrf';
 import {
   storeOtp,
   verifyAndConsumeOtp,
@@ -191,6 +196,51 @@ async function runUnitSecurityTests() {
     assert(MAX_TOTAL_EXTRACTED_BYTES === 1073741824, 'SEC-15', 'ZIP total extraction size limit enforced at 1 GB', 'UNIT');
   } catch (err: any) {
     assert(false, 'SEC-15/16', 'ZIP extraction limits test error', 'UNIT', err.message);
+  }
+
+  // --- SEC-17: Image content check used by avatar uploads ---
+  try {
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(16)]);
+    const php = Buffer.from('<?php system($_GET["cmd"]); ?>');
+    assert(isAllowedImageBuffer(gif), 'SEC-17', 'Accept a real GIF header for avatar uploads', 'UNIT');
+    assert(!isAllowedImageBuffer(php), 'SEC-17', 'Reject a script renamed as an image', 'UNIT');
+  } catch (err: any) {
+    assert(false, 'SEC-17', 'Avatar image content check error', 'UNIT', err.message);
+  }
+
+  // --- SEC-18: Per-account audit log isolation and IP masking ---
+  try {
+    const audit = new SecurityAuditLog();
+    await audit.record({ userId: 'user-a', action: 'login_success', ipHint: maskClientIp('203.0.113.44'), clientHint: summarizeUserAgent('Mozilla/5.0 Chrome/120 Windows') });
+    await audit.record({ userId: 'user-b', action: 'login_failure', ipHint: maskClientIp('198.51.100.9'), clientHint: 'Firefox on Linux' });
+    const own = await audit.list('user-a', 10);
+    const other = await audit.list('user-b', 10);
+    assert(own.length === 1 && own[0].action === 'login_success' && own[0].userId === 'user-a', 'SEC-18', 'User A only sees their own security events', 'UNIT');
+    assert(other.every((event) => event.userId === 'user-b'), 'SEC-18', 'User B cannot read another account history', 'UNIT');
+    assert(maskClientIp('203.0.113.44') === '203.0.113.x', 'SEC-18', 'Audit log stores a shortened IPv4 address', 'UNIT');
+    assert(summarizeUserAgent('Mozilla/5.0 Chrome/120.0 Windows NT 10.0') === 'Chrome on Windows', 'SEC-18', 'Audit log stores browser family, not the raw user agent', 'UNIT');
+  } catch (err: any) {
+    assert(false, 'SEC-18', 'Security audit log error', 'UNIT', err.message);
+  }
+
+  // --- SEC-19: Shared auth rate-limit window and password policy ---
+  try {
+    const store = new MemoryRateLimitStore();
+    const first = store.consume('auth-ip', 60_000, 2);
+    const second = store.consume('auth-ip', 60_000, 2);
+    const third = store.consume('auth-ip', 60_000, 2);
+    assert(first.allowed && second.allowed && !third.allowed, 'SEC-19', 'Memory rate-limit store blocks the third attempt in one window', 'UNIT', `remaining after block: ${third.remaining}`);
+    assert(newPasswordSchema.safeParse('short1').success === false, 'SEC-19', 'Reject a new password shorter than 8 characters', 'UNIT');
+    assert(newPasswordSchema.safeParse('longpassword').success === false, 'SEC-19', 'Reject a new password with no number', 'UNIT');
+    assert(newPasswordSchema.safeParse('CampusCoder1').success === true, 'SEC-19', 'Accept a new password with a letter and a number', 'UNIT');
+    assert(
+      CSRF_DENIED_MESSAGE.includes('Untrusted origin') && !CSRF_DENIED_MESSAGE.includes('Configured allowed') && !CSRF_DENIED_MESSAGE.includes('localhost'),
+      'SEC-19',
+      'CSRF rejection names the failure without listing trusted origins',
+      'UNIT',
+    );
+  } catch (err: any) {
+    assert(false, 'SEC-19', 'Rate limit and password policy error', 'UNIT', err.message);
   }
 }
 

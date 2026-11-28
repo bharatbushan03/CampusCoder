@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+export function passwordPolicyError(password: string): string | null {
+  if (password.length < 8) return 'Password must be at least 8 characters.';
+  if (password.length > 72) return 'Password must be at most 72 characters.';
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return 'Password must include a letter and a number.';
+  }
+  return null;
+}
+
 // Zod v4's z.string().uuid() / z.uuid() rejects zero-version UUIDs (e.g. 00000000-0000-0000-...)
 // which we use as hardcoded club IDs. Use a lenient regex instead.
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

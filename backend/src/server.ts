@@ -34,6 +34,7 @@ import { isAzureStorageConfigured } from './lib/azureStorage';
 
 import { requireAuth, requireRole } from './middleware/auth';
 import { verifyCsrf, isOriginAllowed } from './middleware/csrf';
+import { securityHeaders } from './middleware/securityHeaders';
 
 const PORT = process.env.PORT || process.env.BACKEND_PORT || 4000;
 const startTime = Date.now();
@@ -43,17 +44,7 @@ const app = express();
 // Trust reverse proxy hops (1 = Next.js / AWS ALB / Cloudflare)
 app.set('trust proxy', 1);
 
-// Standard HTTP Security Headers
-app.use((_req: Request, res: Response, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  if (process.env.NODE_ENV === 'production') {
-    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
-  }
-  next();
-});
+app.use(securityHeaders);
 
 app.use(
   cors({

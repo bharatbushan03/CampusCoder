@@ -18,6 +18,8 @@ import {
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api';
+import { passwordPolicyError } from '@/lib/validation';
+import { PasswordRules } from '@/components/auth/PasswordRules';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -62,7 +64,7 @@ export default function ForgotPasswordPage() {
 
       setStep('otp');
       setCooldown(60);
-      setSuccessMsg('A 6-digit verification code has been sent to your email.');
+      setSuccessMsg('If an account exists for that email, a reset code is on its way. Check your inbox.');
     } catch (err: any) {
       const message = err instanceof Error ? err.message : 'An unexpected error occurred.';
       setErrorMsg(message);
@@ -145,8 +147,9 @@ export default function ForgotPasswordPage() {
       setErrorMsg('Passwords do not match.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters long.');
+    const passwordError = passwordPolicyError(password);
+    if (passwordError) {
+      setErrorMsg(passwordError);
       return;
     }
 
@@ -310,10 +313,12 @@ export default function ForgotPasswordPage() {
                     required
                     placeholder="••••••••"
                     value={password}
+                    autoComplete="new-password"
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-emerald-500/50 transition-colors"
                   />
                 </div>
+                <PasswordRules password={password} />
               </div>
 
               {/* Confirm New Password */}
