@@ -1,11 +1,22 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../../types/database.types';
-import { getSupabaseSecretKey, getSupabaseUrl } from './config';
+import { getSupabaseSecretKey, getSupabaseUrl, isLocalDatabaseMode } from './config';
 import { fetchWithTimeout } from './fetch';
+import { createLocalSupabaseClient } from './localClient';
 
 let adminClientInstance: ReturnType<typeof createClient<Database>> | null = null;
+let localAdminClientInstance: ReturnType<typeof createClient<Database>> | null = null;
 
 export function createAdminClient() {
+  if (isLocalDatabaseMode()) {
+    if (!localAdminClientInstance) {
+      localAdminClientInstance = createLocalSupabaseClient('admin') as unknown as ReturnType<
+        typeof createClient<Database>
+      >;
+    }
+    return localAdminClientInstance;
+  }
+
   if (adminClientInstance) {
     return adminClientInstance;
   }

@@ -1,5 +1,6 @@
 import os from 'os';
 import { createAdminClient } from '../utils/supabase/admin';
+import { getDatabaseMode } from '../utils/supabase/config';
 import { checkAzureDb, isAzureDbConfigured } from './azureDb';
 import { isAzureStorageConfigured } from './azureStorage';
 import { pingRedis } from './redis';
@@ -18,6 +19,7 @@ export interface SystemLogEntry {
 }
 
 export interface SystemHealthData {
+  databaseMode?: 'local' | 'supabase';
   database: {
     status: 'healthy' | 'degraded' | 'down';
     latency: number;
@@ -340,6 +342,7 @@ export async function getSystemTelemetry(): Promise<{
   const storageUsedGB = Number((0.5 + totalKnownFiles * 0.002).toFixed(2));
 
   const health: SystemHealthData = {
+    databaseMode: getDatabaseMode(),
     database: {
       status: overallDbStatus,
       latency: supabaseLatency,

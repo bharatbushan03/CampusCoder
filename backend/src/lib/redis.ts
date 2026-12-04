@@ -141,6 +141,33 @@ export async function pingRedis(): Promise<{ ok: boolean; latencyMs?: number; er
 
   const start = performance.now();
   try {
+    if (client.status !== 'ready') {
+      if (client.status === 'wait') {
+        client.connect().catch(() => {});
+      }
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`Redis handshake timeout (status=${client.status})`));
+        }, 3000);
+        const onReady = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = (err: Error) => {
+          cleanup();
+          reject(err);
+        };
+        const cleanup = () => {
+          clearTimeout(timer);
+          client.off('ready', onReady);
+          client.off('error', onError);
+        };
+        client.once('ready', onReady);
+        client.once('error', onError);
+      });
+    }
+
     const pingPromise = client.ping();
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Ping timeout (500ms)')), 500)

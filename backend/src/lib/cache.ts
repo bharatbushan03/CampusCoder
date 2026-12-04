@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { getRedisClient, isRedisReady, redisCircuitBreaker } from './redis';
+import { REFRESH_COOKIE, SESSION_COOKIE } from './session';
 
 interface MemoryCacheEntry<T> {
   value: T;
@@ -83,15 +84,23 @@ class DualTierCache {
           this.stats.l2Hits++;
           redisCircuitBreaker.recordSuccess();
           const parsed = JSON.parse(raw);
+          const isEnvelope =
+            parsed &&
+            typeof parsed === 'object' &&
+            '__v' in parsed &&
+            parsed.__v === 2 &&
+            'value' in parsed;
+          const value = isEnvelope ? parsed.value : parsed;
+          const tags = isEnvelope && Array.isArray(parsed.tags) ? parsed.tags : [];
 
-          // Warm L1 memory cache with 60s TTL
+          // Warm L1 memory cache with 60s TTL while preserving invalidation tags
           this.memoryStore.set(key, {
-            value: parsed,
+            value,
             expiresAt: Date.now() + 60_000,
-            tags: [],
+            tags,
           });
 
-          return parsed as T;
+          return value as T;
         }
       } catch (err: any) {
         redisCircuitBreaker.recordFailure(err);
@@ -120,7 +129,7 @@ class DualTierCache {
         queueMicrotask(() => {
           (async () => {
             try {
-              const payloadStr = JSON.stringify(value);
+              const payloadStr = JSON.stringify({ __v: 2, value, tags });
               const pipeline = redis.pipeline();
 
               // Store value with TTL
@@ -178,32 +187,37 @@ class DualTierCache {
       }
     }
 
-    // 2. Invalidate in L2 Redis via Tag Sets asynchronously
+    // 2. Invalidate in L2 Redis via Tag Sets (bounded wait so mutations stay fast and consistent)
     if (isRedisReady()) {
       const redis = getRedisClient();
       if (redis) {
-        queueMicrotask(() => {
-          (async () => {
-            try {
-              for (const tag of tags) {
-                const tagKey = this.tagPrefix + tag;
-                const members = await redis.smembers(tagKey);
+        const l2Invalidation = (async () => {
+          try {
+            for (const tag of tags) {
+              const tagKey = this.tagPrefix + tag;
+              const members = await redis.smembers(tagKey);
 
-                if (members && members.length > 0) {
-                  const pipeline = redis.pipeline();
-                  for (const memberKey of members) {
-                    pipeline.del(this.keyPrefix + memberKey);
-                  }
-                  pipeline.del(tagKey);
-                  await pipeline.exec();
+              if (members && members.length > 0) {
+                const pipeline = redis.pipeline();
+                for (const memberKey of members) {
+                  pipeline.del(this.keyPrefix + memberKey);
                 }
+                pipeline.del(tagKey);
+                await pipeline.exec();
+              } else {
+                await redis.del(tagKey);
               }
-              redisCircuitBreaker.recordSuccess();
-            } catch (err: any) {
-              redisCircuitBreaker.recordFailure(err);
             }
-          })().catch(() => {});
-        });
+            redisCircuitBreaker.recordSuccess();
+          } catch (err: any) {
+            redisCircuitBreaker.recordFailure(err);
+          }
+        })();
+
+        await Promise.race([
+          l2Invalidation,
+          new Promise<void>((resolve) => setTimeout(resolve, 150)),
+        ]);
       }
     }
 
@@ -265,10 +279,34 @@ export function cacheRoute(ttlSeconds: number, tags: string[] = [], httpMaxAge: 
       return next();
     }
 
-    const cacheKey = `http:${req.originalUrl || req.url}`;
+    const url = req.originalUrl || req.url;
+    const accessToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    const refreshToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    const hasAuth = Boolean(accessToken || refreshToken || req.headers.authorization);
 
-    // Set standard HTTP caching headers for CDN / Browser
-    res.setHeader('Cache-Control', `public, max-age=${httpMaxAge}, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`);
+    res.setHeader('Vary', 'Cookie, Authorization');
+
+    let cacheKey = `http:anon:${url}`;
+    if (hasAuth) {
+      // Authenticated responses may vary by user, role, or campus — never allow public/CDN caching
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const cachedSession = accessToken
+        ? await appCache.get<{ user?: { id?: string }; profile?: { role?: string; college?: string } }>(`auth_session:${accessToken}`)
+        : null;
+
+      if (!cachedSession?.user?.id) {
+        res.setHeader('X-Cache', 'BYPASS');
+        return next();
+      }
+
+      const role = cachedSession.profile?.role || 'student';
+      const collegeScope = (cachedSession.profile?.college || 'MIET').trim().toUpperCase();
+      cacheKey = `http:u:${cachedSession.user.id}:${role}:${collegeScope}:${url}`;
+    } else {
+      // Set standard HTTP caching headers for CDN / Browser (anonymous catalog views only)
+      res.setHeader('Cache-Control', `public, max-age=${httpMaxAge}, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`);
+    }
 
     try {
       const cached = await appCache.get<any>(cacheKey);

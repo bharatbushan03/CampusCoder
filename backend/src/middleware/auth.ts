@@ -1,7 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../types/database.types';
-import { getSupabasePublicKey, getSupabaseUrl } from '../utils/supabase/config';
+import { getSupabasePublicKey, getSupabaseUrl, isLocalDatabaseMode } from '../utils/supabase/config';
+import { createLocalSupabaseClient } from '../utils/supabase/localClient';
 import { clearSessionCookies, REFRESH_COOKIE, SESSION_COOKIE, setSessionCookies } from '../lib/session';
 
 import { createAdminClient } from '../utils/supabase/admin';
@@ -34,8 +35,18 @@ export interface AuthedRequest extends Request {
 }
 
 let anonClientInstance: ReturnType<typeof createClient<Database>> | null = null;
+let localAnonClientInstance: ReturnType<typeof createClient<Database>> | null = null;
 
 export function createAnonClient() {
+  if (isLocalDatabaseMode()) {
+    if (!localAnonClientInstance) {
+      localAnonClientInstance = createLocalSupabaseClient('anon') as unknown as ReturnType<
+        typeof createClient<Database>
+      >;
+    }
+    return localAnonClientInstance;
+  }
+
   if (anonClientInstance) {
     return anonClientInstance;
   }
@@ -58,6 +69,12 @@ export async function invalidateAuthSession(accessToken?: string) {
 }
 
 export function createUserClient(accessToken: string) {
+  if (isLocalDatabaseMode()) {
+    return createLocalSupabaseClient('user', accessToken) as unknown as ReturnType<
+      typeof createClient<Database>
+    >;
+  }
+
   return createClient<Database>(getSupabaseUrl(), getSupabasePublicKey(), {
     auth: {
       persistSession: false,

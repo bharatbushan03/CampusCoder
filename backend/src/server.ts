@@ -1,8 +1,5 @@
+import './lib/loadEnv';
 import dns from 'node:dns';
-import path from 'node:path';
-import dotenv from 'dotenv';
-
-dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 // Force IPv4-first DNS resolution to prevent ConnectTimeoutError (UND_ERR_CONNECT_TIMEOUT)
 // when connecting to Supabase and other cloud services on networks with non-routable IPv6/NAT64.
@@ -25,12 +22,17 @@ import { hackathonsRouter } from './routes/hackathons';
 import { notesRouter } from './routes/notes';
 import { clubsRouter } from './routes/clubs';
 import { collegesRouter } from './routes/colleges';
+import { certificatesRouter } from './routes/certificates';
 import { globalRateLimiter } from './middleware/rateLimit';
 import { appCache } from './lib/cache';
 import { backgroundQueue } from './lib/queue';
 import { pingRedis } from './lib/redis';
 import { checkAzureDb, initAzureTables, isAzureDbConfigured } from './lib/azureDb';
 import { isAzureStorageConfigured } from './lib/azureStorage';
+import { localStorageRouter } from './routes/localStorage';
+import { getDatabaseMode, isLocalDatabaseMode } from './utils/supabase/config';
+import { checkLocalPg } from './lib/localPg';
+import { getDockerSmtpConfig, getEmailMode } from './lib/email';
 
 import { requireAuth, requireRole } from './middleware/auth';
 import { verifyCsrf, isOriginAllowed } from './middleware/csrf';
@@ -119,12 +121,14 @@ app.get('/api/admin/system/health', requireAuth, requireRole('admin'), async (_r
   const uptimeSeconds = Math.floor((Date.now() - startTime) / 1000);
   const redisHealth = await pingRedis();
   const azureDbHealth = await checkAzureDb();
+  const localPgHealth = isLocalDatabaseMode() ? await checkLocalPg() : null;
 
   res.json({
     ok: true,
     service: 'campuscoder-backend',
     version: '0.1.0',
     status: 'healthy',
+    databaseMode: getDatabaseMode(),
     timestamp: new Date().toISOString(),
     uptimeSeconds,
     memory: {
@@ -134,12 +138,14 @@ app.get('/api/admin/system/health', requireAuth, requireRole('admin'), async (_r
     },
     cache: appCache.getStats(),
     redis: redisHealth,
+    localPg: localPgHealth,
     azureDb: azureDbHealth,
     azureStorage: { configured: isAzureStorageConfigured() },
     queue: backgroundQueue.getStats(),
   });
 });
 
+app.use('/api/storage', localStorageRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/events', eventsRouter);
 app.use('/api/resources', resourcesRouter);
@@ -153,6 +159,7 @@ app.use('/api/colleges', collegesRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/admin/emails', emailsRouter);
 app.use('/api/admin/upload', uploadRouter);
+app.use('/api/admin/certificates', certificatesRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ ok: false, error: 'Not Found' });
@@ -168,8 +175,22 @@ app.use((err: any, _req: Request, res: Response, _next: any) => {
 });
 
 const server = app.listen(Number(PORT), '0.0.0.0', () => {
-  console.log(`CampusCoder Backend running on http://localhost:${PORT}`);
-  if (isAzureDbConfigured()) {
+  const dbMode = getDatabaseMode();
+  const emailMode = getEmailMode();
+  console.log(`CampusCoder Backend running on http://localhost:${PORT} [Database: ${dbMode} | Email: ${emailMode}]`);
+  if (emailMode === 'docker') {
+    const smtp = getDockerSmtpConfig();
+    console.log(`[Email] Docker SMTP active (${smtp.host}:${smtp.port}, Web UI: ${smtp.uiUrl})`);
+  }
+  if (dbMode === 'local') {
+    checkLocalPg().then((status) => {
+      if (status.connected) {
+        console.log(`[Local PG] Connected to desktop PostgreSQL "${status.database || 'postgres'}" (${status.latencyMs}ms)`);
+      } else {
+        console.warn(`[Local PG] Not connected: ${status.error}. Set LOCAL_DATABASE_URL in backend/.env and run "npm run db:migrate:local".`);
+      }
+    });
+  } else if (isAzureDbConfigured()) {
     checkAzureDb().then(async (status) => {
       if (status.connected) {
         console.log(`[Azure DB] Connected successfully (${status.latencyMs}ms)`);
@@ -183,9 +204,9 @@ const server = app.listen(Number(PORT), '0.0.0.0', () => {
   }
 });
 
-// Increase socket & request timeouts to 10 minutes to comfortably allow 500MB uploads without socket disconnects
-server.requestTimeout = 10 * 60 * 1000;
-server.headersTimeout = 10 * 60 * 1000 + 5000;
-server.keepAliveTimeout = 10 * 60 * 1000;
+// Keep the request open long enough for the integrated HackEval service to finish a full run.
+server.requestTimeout = 20 * 60 * 1000;
+server.headersTimeout = 20 * 60 * 1000 + 5000;
+server.keepAliveTimeout = 20 * 60 * 1000;
 
 export default app;

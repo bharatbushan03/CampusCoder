@@ -1,10 +1,13 @@
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
+import { hasRealValue, isLocalDatabaseMode } from '../utils/supabase/config';
 
 let pool: Pool | null = null;
 let circuitTrippedUntil = 0; // Timestamp for cooldown if connection fails
 const COOLDOWN_MS = 60_000; // 60s cooldown if Azure DB is offline/firewalled
 
 function getConnectionString(): string | null {
+  if (isLocalDatabaseMode()) return null;
+
   let connStr = process.env.AZURE_DB_CONNECTION_STRING;
   if (!connStr) return null;
 
@@ -13,7 +16,12 @@ function getConnectionString(): string | null {
     connStr = connStr.replace(/^AZURE_DB_CONNECTION_STRING=/, '').trim();
   }
 
-  return connStr.trim() || null;
+  const trimmed = connStr.trim();
+  if (!trimmed || !hasRealValue(trimmed)) {
+    return null;
+  }
+
+  return trimmed;
 }
 
 export function getAzurePool(): Pool | null {

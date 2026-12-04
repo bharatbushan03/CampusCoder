@@ -70,6 +70,7 @@ const forgotPasswordSchema = z.object({
 const resetPasswordSchema = z.object({
   password: newPasswordSchema,
   accessToken: z.string().optional(),
+  tokenHash: z.string().optional(),
   email: z
     .string()
     .transform((val) => val.trim().toLowerCase())
@@ -83,14 +84,14 @@ async function loadProfile(userId: string) {
   let profile: any = null;
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, role, full_name, college, branch, year, club_id, created_at')
+    .select('id, email, role, full_name, college, branch, year, club_id, avatar_url, created_at')
     .eq('id', userId)
     .maybeSingle();
 
   if (error || !data) {
     const { data: fallback } = await supabase
       .from('profiles')
-      .select('id, email, role, full_name, college, branch, year, created_at')
+      .select('id, email, role, full_name, college, branch, year, club_id, created_at')
       .eq('id', userId)
       .maybeSingle();
     profile = fallback;
@@ -125,15 +126,18 @@ async function cleanupOrphanAuthUser(email: string): Promise<boolean> {
     // If profile exists, it is a valid active account - do NOT delete
     if (profile) return false;
 
-    // Search for orphan user in auth.users whose profile was deleted
-    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-    if (!error && data?.users) {
+    // Search for orphan user in auth.users whose profile was deleted (paginated across all pages)
+    const perPage = 200;
+    for (let page = 1; page <= 50; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+      if (error || !data?.users?.length) break;
       const orphan = data.users.find((u) => u.email?.toLowerCase() === normalizedEmail);
       if (orphan) {
         console.log(`[Auth] Cleaning up orphan auth.users record for ${normalizedEmail} (id: ${orphan.id})`);
         await admin.auth.admin.deleteUser(orphan.id);
         return true;
       }
+      if (data.users.length < perPage) break;
     }
     return false;
   } catch (err) {
@@ -470,7 +474,7 @@ router.post('/logout', async (req: Request, res: Response) => {
     if (cached?.user?.id) {
       await recordSecurityEvent(req, cached.user.id, 'logout');
     }
-    invalidateAuthSession(accessToken);
+    await invalidateAuthSession(accessToken);
   }
   clearSessionCookies(res);
   return res.json({ ok: true });
@@ -495,7 +499,7 @@ router.post('/forgot-password', authRateLimiter, async (req: Request, res: Respo
   try {
     const { email } = parsed.data;
     const admin = createAdminClient();
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    const siteUrl = (process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
     // 1. Strict database check: Verify account exists in public.profiles
     const { data: profile } = await admin
@@ -580,7 +584,7 @@ router.post('/reset-password', authRateLimiter, async (req: Request, res: Respon
     return res.status(400).json({ ok: false, error: parsed.error.issues[0].message });
   }
 
-  const { password, accessToken, email, otp } = parsed.data;
+  const { password, accessToken, tokenHash, email, otp } = parsed.data;
   const admin = createAdminClient();
 
   try {
@@ -603,7 +607,7 @@ router.post('/reset-password', authRateLimiter, async (req: Request, res: Respon
         targetUserId = profile?.id || null;
       }
     } else if (accessToken) {
-      // 2. Token-based recovery
+      // 2. Token-based recovery (access_token JWT)
       const anon = createAnonClient();
       const { data: userData, error: userError } = await anon.auth.getUser(accessToken);
 
@@ -611,6 +615,18 @@ router.post('/reset-password', authRateLimiter, async (req: Request, res: Respon
         return res.status(401).json({ ok: false, error: 'Invalid or expired recovery link' });
       }
       targetUserId = userData.user.id;
+    } else if (tokenHash) {
+      // 3. PKCE / email link token_hash recovery
+      const anon = createAnonClient();
+      const { data: otpData, error: otpErr } = await anon.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'recovery',
+      });
+
+      if (otpErr || !otpData?.user) {
+        return res.status(401).json({ ok: false, error: 'Invalid or expired recovery link' });
+      }
+      targetUserId = otpData.user.id;
     } else {
       return res.status(400).json({ ok: false, error: 'Either 6-digit OTP & email or recovery token is required' });
     }
@@ -631,9 +647,9 @@ router.post('/reset-password', authRateLimiter, async (req: Request, res: Respon
     await recordSecurityEvent(req, targetUserId, 'password_reset');
 
     if (accessToken) {
-      invalidateAuthSession(accessToken);
+      await invalidateAuthSession(accessToken);
     } else {
-      invalidateAuthSession();
+      await invalidateAuthSession();
     }
     clearSessionCookies(res);
     return res.json({ ok: true, message: 'Password has been successfully updated.' });
