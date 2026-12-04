@@ -2,34 +2,24 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Calendar, MapPin, Users, ChevronRight, Code2, Trophy, Sparkles } from 'lucide-react';
+import { Calendar, MapPin, Users, ChevronRight, Trophy } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { SkeletonCard } from '@/components/ui/Skeleton';
 import { AnimatedSection } from '@/components/animations/ScrollAnimations';
 import { api } from '@/lib/api';
-import { getMockHackathons } from '@/data/mockHackathons';
 import type { Hackathon } from '@/types/hackathons';
 
 export default function HackathonsPageClient() {
   const [hackathons, setHackathons] = useState<Hackathon[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isDemoData, setIsDemoData] = useState(false);
-
   useEffect(() => {
     api<{ ok: boolean; hackathons: Hackathon[] }>('/hackathons')
       .then((data) => {
-        if (data.hackathons && data.hackathons.length > 0) {
-          setHackathons(data.hackathons);
-          setIsDemoData(false);
-        } else {
-          setHackathons(getMockHackathons());
-          setIsDemoData(true);
-        }
+        setHackathons(data.hackathons || []);
       })
       .catch(() => {
-        setHackathons(getMockHackathons());
-        setIsDemoData(true);
+        setHackathons([]);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -38,9 +28,8 @@ export default function HackathonsPageClient() {
     <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
       <AnimatedSection>
         <div className="space-y-2">
-          <p className="text-[11px] font-mono uppercase tracking-widest text-emerald-400">Campus builds</p>
           <h1 className="text-3xl font-extrabold text-white font-mono flex items-center gap-2">
-            <Code2 className="size-7 text-emerald-400" /> Hackathons
+            Hackathons
           </h1>
           <p className="text-sm text-slate-400 max-w-2xl">
             Register with your CampusCoder account. If the event needs a team of 2 or more, pick teammates who already have a valid name, email, and campus on this platform.

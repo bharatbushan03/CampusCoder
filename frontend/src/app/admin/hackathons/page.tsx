@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api';
 import { deleteHackathon } from '@/app/actions/adminActions';
 import { toast } from 'sonner';
-import { getMockHackathons } from '@/data/mockHackathons';
 import type { Hackathon } from '@/types/hackathons';
 
 export default function AdminHackathonsPage() {
@@ -20,13 +19,10 @@ export default function AdminHackathonsPage() {
     setLoading(true);
     try {
       const data = await api<{ ok: boolean; hackathons: Hackathon[] }>('/admin/hackathons');
-      if (data.hackathons && data.hackathons.length > 0) {
-        setHackathons(data.hackathons);
-      } else {
-        setHackathons(getMockHackathons());
-      }
-    } catch {
-      setHackathons(getMockHackathons());
+      setHackathons(data.hackathons || []);
+    } catch (err: any) {
+      setHackathons([]);
+      toast.error(err?.message || 'Failed to load hackathons');
     } finally {
       setLoading(false);
     }

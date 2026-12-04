@@ -54,6 +54,7 @@ export type HackathonTeamMember = {
   full_name: string;
   college: string;
   joined_at?: string;
+  attendance_status?: 'registered' | 'attended' | 'absent';
 };
 
 export type HackathonTeam = {
@@ -102,15 +103,19 @@ export type AtsEvaluationItem = {
   file_name: string;
   project_title: string;
   team_name: string;
-  total_score: number;
-  verdict: 'Excellent' | 'Strong' | 'Promising' | 'Needs Improvement';
-  status: 'completed' | 'partial' | 'failed';
+  total_score: number | null;
+  verdict: 'Excellent' | 'Strong' | 'Promising' | 'Needs Improvement' | null;
+  status: 'completed' | 'partial' | 'failed' | 'skipped';
   summary: string;
   strengths: string[];
   weaknesses: string[];
   recommendations: string[];
   criterion_scores: AtsCriterionScores;
   criterion_justifications?: Record<string, string>;
+  evidence_checked?: number;
+  evidence_verified?: number;
+  adjustments?: string[];
+  errors?: string[];
   document_url?: string | null;
   github_url?: string | null;
   demo_url?: string | null;
@@ -128,7 +133,7 @@ export type HackathonEvaluation = {
   report_filename?: string | null;
   results: AtsEvaluationItem[];
   created_at?: string;
-  source?: 'remote_ats' | 'local_evaluator';
+  source?: 'integrated_ats' | 'mock';
 };
 
 export type EligibleStudent = {

@@ -669,7 +669,7 @@ export function getMockHackathonEvaluation(slug: string): HackathonEvaluation | 
       total_submissions: 3,
       report_url: '/api/hackathons/codecraft-distributed-systems/evaluation/report',
       report_filename: 'hackathon_evaluation_codecraft-distributed-systems.xlsx',
-      source: 'remote_ats',
+      source: 'mock',
       results: [
         {
           rank: 1,
@@ -805,7 +805,7 @@ export function generateMockEvaluation(
       total_submissions: 0,
       report_url: `/api/admin/hackathons/${hackathon.id}/evaluation/report`,
       report_filename: `hackathon_evaluation_${hackathon.slug}.xlsx`,
-      source: 'remote_ats',
+      source: 'mock',
       results: [],
     };
     saveMockHackathonEvaluation(hackathon.slug, emptyEval);
@@ -867,7 +867,11 @@ export function generateMockEvaluation(
     };
   });
 
-  evaluatedItems.sort((a, b) => b.total_score - a.total_score);
+  evaluatedItems.sort((a, b) => {
+    if (a.total_score === null) return b.total_score === null ? 0 : 1;
+    if (b.total_score === null) return -1;
+    return b.total_score - a.total_score;
+  });
   evaluatedItems.forEach((item, i) => {
     item.rank = i + 1;
   });
@@ -879,7 +883,7 @@ export function generateMockEvaluation(
     total_submissions: evaluatedItems.length,
     report_url: `/api/admin/hackathons/${hackathon.id}/evaluation/report`,
     report_filename: `hackathon_evaluation_${hackathon.slug}.xlsx`,
-    source: 'remote_ats',
+    source: 'mock',
     results: evaluatedItems,
   };
 
@@ -897,9 +901,14 @@ export async function downloadExcelEvaluationReport(
 ): Promise<void> {
   const zip = new JSZip();
 
-  const ranked = [...results].sort((a, b) => b.total_score - a.total_score);
-  ranked.forEach((r, idx) => {
-    r.rank = idx + 1;
+  const ranked = [...results].sort((a, b) => {
+    if (a.total_score === null) return b.total_score === null ? 0 : 1;
+    if (b.total_score === null) return -1;
+    return b.total_score - a.total_score;
+  });
+  let rank = 0;
+  ranked.forEach((result) => {
+    if (result.total_score !== null) result.rank = ++rank;
   });
 
   const escapeXml = (str: any) =>
@@ -992,17 +1001,17 @@ export async function downloadExcelEvaluationReport(
     const rowNum = idx + 2;
     sheet1Rows += `
     <row r="${rowNum}">
-      <c r="A${rowNum}"><v>${r.rank}</v></c>
+      <c r="A${rowNum}" t="inlineStr"><is><t>${r.rank ?? '-'}</t></is></c>
       <c r="B${rowNum}" t="inlineStr"><is><t>${escapeXml(r.project_title)}</t></is></c>
       <c r="C${rowNum}" t="inlineStr"><is><t>${escapeXml(r.team_name)}</t></is></c>
-      <c r="D${rowNum}"><v>${r.total_score}</v></c>
-      <c r="E${rowNum}" t="inlineStr"><is><t>${escapeXml(r.verdict)}</t></is></c>
-      <c r="F${rowNum}"><v>${r.criterion_scores.problem_clarity}</v></c>
-      <c r="G${rowNum}"><v>${r.criterion_scores.innovation}</v></c>
-      <c r="H${rowNum}"><v>${r.criterion_scores.technical_depth}</v></c>
-      <c r="I${rowNum}"><v>${r.criterion_scores.completeness}</v></c>
-      <c r="J${rowNum}"><v>${r.criterion_scores.impact_viability}</v></c>
-      <c r="K${rowNum}"><v>${r.criterion_scores.presentation_quality}</v></c>
+      ${r.total_score === null ? '' : `<c r="D${rowNum}"><v>${r.total_score}</v></c>`}
+      <c r="E${rowNum}" t="inlineStr"><is><t>${escapeXml(r.verdict || `Not scored (${r.status})`)}</t></is></c>
+      ${r.total_score === null ? '' : `<c r="F${rowNum}"><v>${r.criterion_scores.problem_clarity}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="G${rowNum}"><v>${r.criterion_scores.innovation}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="H${rowNum}"><v>${r.criterion_scores.technical_depth}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="I${rowNum}"><v>${r.criterion_scores.completeness}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="J${rowNum}"><v>${r.criterion_scores.impact_viability}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="K${rowNum}"><v>${r.criterion_scores.presentation_quality}</v></c>`}
       <c r="L${rowNum}" t="inlineStr"><is><t>${escapeXml(r.video_url || 'N/A')}</t></is></c>
       <c r="M${rowNum}" t="inlineStr"><is><t>${escapeXml(r.github_url || 'N/A')}</t></is></c>
       <c r="N${rowNum}" t="inlineStr"><is><t>${escapeXml(r.demo_url || 'N/A')}</t></is></c>

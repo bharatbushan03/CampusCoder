@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import {
   ArrowLeft, Calendar, Lock, MapPin, Users, FileText, Trophy, Sparkles,
   ExternalLink, Play, Upload, ChevronDown, ChevronUp, Code2, Tag, Terminal,
-  Cloud, Download, CheckCircle2,
+  Cloud, CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/Card';
@@ -15,16 +15,7 @@ import { Badge } from '@/components/ui/Badge';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import {
-  getMockHackathonBySlug,
-  getMockRegisteredTeam,
-  getMockSubmissions,
-  getMyMockSubmission,
-  saveMockSubmission,
-  getMockHackathonEvaluation,
-  downloadExcelEvaluationReport,
-} from '@/data/mockHackathons';
-import type { Hackathon, HackathonTeam, HackathonSubmission, HackathonEvaluation } from '@/types/hackathons';
+import type { Hackathon, HackathonTeam, HackathonSubmission } from '@/types/hackathons';
 
 function getYouTubeEmbedUrl(url?: string | null): string | null {
   if (!url) return null;
@@ -40,13 +31,11 @@ export default function HackathonDetailsPageClient() {
   const [team, setTeam] = useState<HackathonTeam | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
   const [markdownContent, setMarkdownContent] = useState<string | null>(null);
 
-  // Submissions & Evaluation
+  // Submissions
   const [submissions, setSubmissions] = useState<HackathonSubmission[]>([]);
   const [mySubmission, setMySubmission] = useState<HackathonSubmission | null>(null);
-  const [evaluation, setEvaluation] = useState<HackathonEvaluation | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [expandedSubmission, setExpandedSubmission] = useState<string | null>(null);
@@ -79,21 +68,14 @@ export default function HackathonDetailsPageClient() {
         const detail = await api<{ ok: boolean; hackathon: Hackathon }>(`/hackathons/${slug}`);
         if (!cancelled && detail.hackathon) {
           setHackathon(detail.hackathon);
-          setIsDemo(false);
         }
         if (user) {
           const mine = await api<{ ok: boolean; team: HackathonTeam | null }>(`/hackathons/${slug}/my-team`);
           if (!cancelled && mine.team) setTeam(mine.team);
         }
-      } catch {
-        const mock = getMockHackathonBySlug(slug);
-        if (!cancelled && mock) {
-          setHackathon(mock);
-          setIsDemo(true);
-          const savedMockTeam = getMockRegisteredTeam(slug);
-          if (savedMockTeam) setTeam(savedMockTeam);
-        } else if (!cancelled) {
-          setError('Hackathon not found');
+      } catch (err: any) {
+        if (!cancelled) {
+          setError(err?.message || 'Hackathon not found');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -103,37 +85,28 @@ export default function HackathonDetailsPageClient() {
     return () => { cancelled = true; };
   }, [slug, user]);
 
-  // Load submissions and ATS evaluation
+  // Load submissions for the public gallery.
   useEffect(() => {
     if (!slug || !hackathon) return;
     api<{ ok: boolean; submissions: HackathonSubmission[] }>(`/hackathons/${slug}/submissions`)
       .then((data) => {
-        if (data.submissions && data.submissions.length > 0) {
-          setSubmissions(data.submissions);
-        } else {
-          setSubmissions(getMockSubmissions(slug));
-        }
+        setSubmissions(data.submissions || []);
       })
       .catch(() => {
-        setSubmissions(getMockSubmissions(slug));
+        setSubmissions([]);
       });
 
-    api<{ ok: boolean; evaluation: HackathonEvaluation }>(`/hackathons/${slug}/evaluation`)
-      .then((data) => {
-        if (data.evaluation) setEvaluation(data.evaluation);
-        else setEvaluation(getMockHackathonEvaluation(slug));
-      })
-      .catch(() => {
-        setEvaluation(getMockHackathonEvaluation(slug));
-      });
   }, [slug, hackathon]);
 
   // Check for user's own submission
   useEffect(() => {
-    if (!slug || !team) return;
-    const mine = getMyMockSubmission(slug, team.id);
-    if (mine) setMySubmission(mine);
-  }, [slug, team, submissions]);
+    if (!team) {
+      setMySubmission(null);
+      return;
+    }
+    const mine = submissions.find((s) => s.team_id === team.id) || null;
+    setMySubmission(mine);
+  }, [team, submissions]);
 
   const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -145,23 +118,18 @@ export default function HackathonDetailsPageClient() {
       const res = await fetch(`/api/hackathons/${slug}/upload-doc`, {
         method: 'POST',
         body: form,
+        credentials: 'include',
       });
-      const data = await res.json();
-      if (data.ok && data.url) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok && data.url) {
         setDocUrl(data.url);
         setDocFilename(data.filename || file.name);
-        toast.success('Document uploaded to Microsoft Azure Blob Storage!');
+        toast.success('Document uploaded successfully!');
       } else {
-        const mockUrl = `https://campuscoder.blob.core.windows.net/hackathon-submissions/${slug}/${file.name}`;
-        setDocUrl(mockUrl);
-        setDocFilename(file.name);
-        toast.success('Document uploaded to Microsoft Azure Blob Storage (Demo)!');
+        throw new Error(data?.error || `Document upload failed (${res.status}).`);
       }
-    } catch {
-      const mockUrl = `https://campuscoder.blob.core.windows.net/hackathon-submissions/${slug}/${file.name}`;
-      setDocUrl(mockUrl);
-      setDocFilename(file.name);
-      toast.success('Document uploaded to Microsoft Azure Blob Storage (Demo)!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload submission document.');
     } finally {
       setUploadingDoc(false);
     }
@@ -176,12 +144,7 @@ export default function HackathonDetailsPageClient() {
     }
     setSubmitting(true);
 
-    const selectedPs = hackathon.problem_statements?.find((ps) => ps.id === selectedPsId);
-    const newSubmission: HackathonSubmission = {
-      id: `sub-user-${Date.now()}`,
-      hackathon_id: hackathon.id,
-      team_id: team.id,
-      team_name: team.name,
+    const payload = {
       project_title: projectTitle.trim(),
       project_description: projectDescription.trim(),
       github_url: githubUrl.trim(),
@@ -194,36 +157,29 @@ export default function HackathonDetailsPageClient() {
         .map((s) => s.trim())
         .filter(Boolean),
       problem_statement_id: selectedPsId || null,
-      problem_statement_title: selectedPs?.title || null,
-      track: selectedPs?.track || null,
-      submitted_at: new Date().toISOString(),
-      members: team.members,
     };
 
     try {
-      await api(`/hackathons/${slug}/submissions`, {
+      const res = await api<{ ok: boolean; submission: HackathonSubmission }>(`/hackathons/${slug}/submissions`, {
         method: 'POST',
-        body: JSON.stringify(newSubmission),
+        body: JSON.stringify(payload),
       });
+      const refreshed = await api<{ ok: boolean; submissions: HackathonSubmission[] }>(`/hackathons/${slug}/submissions`)
+        .catch(() => null);
+      if (refreshed?.submissions) {
+        setSubmissions(refreshed.submissions);
+        const mine = refreshed.submissions.find((s) => s.team_id === team.id) || res.submission || null;
+        setMySubmission(mine);
+      } else if (res.submission) {
+        setMySubmission(res.submission);
+        setSubmissions((prev) => [res.submission, ...prev.filter((s) => s.team_id !== team.id)]);
+      }
       toast.success('Project submitted successfully!');
-    } catch {
-      saveMockSubmission(slug, newSubmission);
-      toast.success('Project submitted successfully (Demo Mode)!');
-    }
-
-    setMySubmission(newSubmission);
-    setSubmissions((prev) => [newSubmission, ...prev]);
-    setShowSubmitForm(false);
-    setSubmitting(false);
-  };
-
-  const handleDownloadExcel = async () => {
-    if (!hackathon || !evaluation || !evaluation.results) return;
-    try {
-      await downloadExcelEvaluationReport(hackathon.title, slug || 'hackathon', evaluation.results);
-      toast.success('Jury Excel report downloaded!');
+      setShowSubmitForm(false);
     } catch (err: any) {
-      toast.error(err.message || 'Download failed');
+      toast.error(err?.message || 'Failed to submit project.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -245,13 +201,6 @@ export default function HackathonDetailsPageClient() {
       <Link href="/hackathons" className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-emerald-400 font-mono">
         <ArrowLeft className="size-3" /> All hackathons
       </Link>
-
-      {isDemo && (
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 font-mono">
-          <Sparkles className="size-4 shrink-0 text-emerald-400" />
-          <span>Interactive Preview: Submissions are stored in Microsoft Azure Blob Storage and evaluated via HackEval ATS with jury reports.</span>
-        </div>
-      )}
 
       {/* ─── Header ───────────────────────────────────────── */}
       <div className="space-y-3">
@@ -285,119 +234,6 @@ export default function HackathonDetailsPageClient() {
           <span>{hackathon.college}</span>
         </div>
       </div>
-
-      {/* ─── AI ATS Jury Evaluation & Winner Leaderboard (When Available) ─── */}
-      {evaluation && evaluation.results && evaluation.results.length > 0 && (
-        <Card className="p-6 sm:p-7 bg-slate-900/60 border-emerald-500/30 space-y-5 relative overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-            <div>
-              <div className="flex items-center gap-2">
-                <Trophy className="size-5 text-amber-400" />
-                <h2 className="text-lg font-bold font-mono text-white">
-                  ATS Jury Evaluation &amp; Leaderboard
-                </h2>
-                <Badge variant="accent" className="font-mono text-[10px]">
-                  Evaluated via HackEval ATS
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-400 mt-1">
-                Automated multi-agent evaluation using 6-dimension rubric. Download the official Excel workbook for jury deliberation.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              onClick={handleDownloadExcel}
-              className="font-mono text-xs inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
-            >
-              <Download className="size-3.5" /> Download Jury Excel Report (.xlsx)
-            </Button>
-          </div>
-
-          <div className="space-y-3">
-            {evaluation.results.map((r, idx) => {
-              const medals = ['🥇 1st Place', '🥈 2nd Place', '🥉 3rd Place'];
-              return (
-                <div
-                  key={r.project_title}
-                  className="p-4 rounded-lg bg-slate-950/60 border border-slate-800/80 hover:border-emerald-500/30 transition-colors space-y-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-bold text-amber-400">
-                          {medals[idx] || `#${idx + 1}`}
-                        </span>
-                        <p className="text-white font-semibold text-sm">{r.project_title}</p>
-                      </div>
-                      <p className="text-xs text-slate-400 font-mono">
-                        by <span className="text-slate-300 font-medium">{r.team_name}</span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        variant={r.verdict === 'Excellent' ? 'accent' : 'default'}
-                        className="text-xs font-mono"
-                      >
-                        {r.verdict}
-                      </Badge>
-                      <span className="text-base font-bold font-mono text-emerald-400">
-                        {r.total_score}<span className="text-xs text-slate-500">/100</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-300 leading-relaxed">{r.summary}</p>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-center pt-1 font-mono text-[10px]">
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Clarity (15%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.problem_clarity}/10</p>
-                    </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Innovation (20%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.innovation}/10</p>
-                    </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Technical (25%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.technical_depth}/10</p>
-                    </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Complete (10%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.completeness}/10</p>
-                    </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Viability (20%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.impact_viability}/10</p>
-                    </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <p className="text-slate-400">Pitch (10%)</p>
-                      <p className="text-emerald-400 font-bold text-xs">{r.criterion_scores.presentation_quality}/10</p>
-                    </div>
-                  </div>
-
-                  {r.document_url && (
-                    <div className="pt-1 flex items-center justify-between text-xs font-mono">
-                      <a
-                        href={r.document_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-sky-400 hover:underline"
-                      >
-                        <Cloud className="size-3.5" /> View Proposal Deck (Microsoft Blob Storage)
-                      </a>
-                      {r.github_url && (
-                        <a href={r.github_url} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-white inline-flex items-center gap-1">
-                          <Terminal className="size-3" /> Code
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
 
       {/* ─── Full Description ─────────────────────────────── */}
       {effectiveDescription && (
@@ -887,7 +723,7 @@ export default function HackathonDetailsPageClient() {
                       <label className="cursor-pointer">
                         <input
                           type="file"
-                          accept=".pdf,.pptx,.docx"
+                          accept=".pdf,.pptx"
                           className="hidden"
                           onChange={handleDocUpload}
                           disabled={uploadingDoc}

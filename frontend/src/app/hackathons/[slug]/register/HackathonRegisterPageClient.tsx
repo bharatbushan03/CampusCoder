@@ -3,18 +3,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Search, UserMinus, UserPlus, Sparkles } from 'lucide-react';
+import { ArrowLeft, Search, UserMinus, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import {
-  getMockHackathonBySlug,
-  searchMockStudents,
-  saveMockRegisteredTeam,
-  MOCK_ELIGIBLE_STUDENTS,
-} from '@/data/mockHackathons';
 import type { EligibleStudent, Hackathon } from '@/types/hackathons';
 
 export default function HackathonRegisterPageClient() {
@@ -30,8 +24,6 @@ export default function HackathonRegisterPageClient() {
   const [teammates, setTeammates] = useState<EligibleStudent[]>([]);
   const [searching, setSearching] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [isDemo, setIsDemo] = useState(false);
-  const [demoGuestAllowed, setDemoGuestAllowed] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -41,23 +33,11 @@ export default function HackathonRegisterPageClient() {
           setHackathon(data.hackathon);
           setTeamSize(data.hackathon.min_team_size);
         } else {
-          const mock = getMockHackathonBySlug(slug);
-          if (mock) {
-            setHackathon(mock);
-            setTeamSize(mock.min_team_size);
-            setIsDemo(true);
-          }
+          toast.error('Hackathon not found');
         }
       })
-      .catch(() => {
-        const mock = getMockHackathonBySlug(slug);
-        if (mock) {
-          setHackathon(mock);
-          setTeamSize(mock.min_team_size);
-          setIsDemo(true);
-        } else {
-          toast.error('Failed to load hackathon');
-        }
+      .catch((err: any) => {
+        toast.error(err?.message || 'Failed to load hackathon');
       });
   }, [slug]);
 
@@ -79,27 +59,13 @@ export default function HackathonRegisterPageClient() {
       const list = (data.students || []).filter(
         (s) => s.id !== user?.id && !teammates.some((t) => t.id === s.id)
       );
-      if (list.length > 0) {
-        setResults(list);
-      } else {
-        // Fallback to mock search
-        const mockMatches = searchMockStudents(query.trim()).filter(
-          (s) => s.id !== user?.id && !teammates.some((t) => t.id === s.id)
-        );
-        setResults(mockMatches);
-        if (mockMatches.length === 0) {
-          toast.error('No matching CampusCoder student found for this campus.');
-        }
-      }
-    } catch {
-      // API call failed, use mock student registry
-      const mockMatches = searchMockStudents(query.trim()).filter(
-        (s) => s.id !== user?.id && !teammates.some((t) => t.id === s.id)
-      );
-      setResults(mockMatches);
-      if (mockMatches.length === 0) {
+      setResults(list);
+      if (list.length === 0) {
         toast.error('No matching CampusCoder student found for this campus.');
       }
+    } catch (err: any) {
+      setResults([]);
+      toast.error(err?.message || 'Student lookup failed.');
     } finally {
       setSearching(false);
     }
@@ -139,42 +105,8 @@ export default function HackathonRegisterPageClient() {
       toast.success('Team registered');
       router.push(`/hackathons/${slug}`);
     } catch (err: any) {
-      // In demo mode or if server failed on mock hackathon, simulate successful registration
-      if (isDemo || hackathon?.id.startsWith('mock-')) {
-        const leaderEmail = user?.email || 'demo.student@miet.ac.in';
-        const leaderName = profile?.full_name || 'Demo Student (You)';
-        const leaderCollege = profile?.college || hackathon?.college || 'MIET';
-
-        saveMockRegisteredTeam(slug, {
-          id: `team-${Date.now()}`,
-          hackathon_id: hackathon ? hackathon.id : slug,
-          name: teamName,
-          team_size: teamSize,
-          leader_id: user?.id || 'demo-leader',
-          status: 'registered',
-          created_at: new Date().toISOString(),
-          my_role: 'leader',
-          members: [
-            {
-              role: 'leader',
-              email: leaderEmail,
-              full_name: leaderName,
-              college: leaderCollege,
-            },
-            ...teammates.map((t) => ({
-              role: 'member' as const,
-              email: t.email,
-              full_name: t.full_name,
-              college: t.college,
-            })),
-          ],
-        });
-        toast.success('Team registered successfully (Demo Mode)!');
-        router.push(`/hackathons/${slug}`);
-      } else {
-        const message = err instanceof ApiError ? err.message : err.message;
-        toast.error(message || 'Registration failed');
-      }
+      const message = err instanceof ApiError ? err.message : err?.message;
+      toast.error(message || 'Registration failed');
     } finally {
       setSubmitting(false);
     }
@@ -185,7 +117,7 @@ export default function HackathonRegisterPageClient() {
 
   if (authLoading) return <p className="max-w-xl mx-auto px-4 py-16 text-slate-400">Checking session…</p>;
 
-  if (!user && !demoGuestAllowed) {
+  if (!user) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 space-y-4">
         <h1 className="text-xl font-bold text-white">Campus Registration</h1>
@@ -194,9 +126,6 @@ export default function HackathonRegisterPageClient() {
           <Link href={`/login?redirect=/hackathons/${slug}/register`}>
             <Button>Go to login</Button>
           </Link>
-          <Button variant="outline" onClick={() => setDemoGuestAllowed(true)}>
-            Try Demo Registration
-          </Button>
         </div>
       </div>
     );
@@ -210,17 +139,10 @@ export default function HackathonRegisterPageClient() {
         <ArrowLeft className="size-3" /> Back to {hackathon.title}
       </Link>
 
-      {isDemo && (
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 font-mono">
-          <Sparkles className="size-4 shrink-0 text-emerald-400" />
-          <span>Demo Mode: You can search sample teammates (e.g., &quot;Priya&quot;, &quot;Aarav&quot;, &quot;Rohan&quot;) and test registration!</span>
-        </div>
-      )}
-
       <div>
         <h1 className="text-2xl font-bold text-white">Register a team</h1>
         <p className="text-sm text-slate-400 mt-1">
-          Leader: {profile?.full_name || user?.email || 'Demo Student (You)'} · {profile?.college || hackathon.college}. Teammates must already be on CampusCoder with a valid name, email, and the same organization.
+          Leader: {profile?.full_name || user.email} · {profile?.college || hackathon.college}. Teammates must already be on CampusCoder with a valid name, email, and the same organization.
         </p>
       </div>
 
@@ -276,26 +198,6 @@ export default function HackathonRegisterPageClient() {
                   <Search className="size-4" />
                 </Button>
               </div>
-
-              {/* Quick sample teammate pills in demo mode */}
-              {isDemo && teammates.length < needed && (
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-mono uppercase text-slate-500">Quick add sample teammates:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {MOCK_ELIGIBLE_STUDENTS.filter((s) => !teammates.some((t) => t.id === s.id)).map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => addTeammate(s)}
-                        className="text-xs font-mono px-2 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-colors inline-flex items-center gap-1"
-                      >
-                        <UserPlus className="size-3 text-emerald-400" />
-                        <span>{s.full_name.split(' ')[0]}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               {results.length > 0 && (
                 <ul className="space-y-1">

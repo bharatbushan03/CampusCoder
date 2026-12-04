@@ -13,7 +13,6 @@ import {
   FileText,
   Cloud,
   ExternalLink,
-  FolderGit2,
   Play,
   CheckCircle2,
   XCircle,
@@ -32,21 +31,24 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { api } from '@/lib/api';
-import {
-  getMockHackathonById,
-  getMockTeamsForHackathon,
-  getMockSubmissions,
-  getMockHackathonEvaluation,
-  generateMockEvaluation,
-  downloadExcelEvaluationReport,
-} from '@/data/mockHackathons';
+import { CertificateManagementPanel } from '@/components/admin/CertificateManagementPanel';
 import type {
   Hackathon,
   HackathonProblemStatement,
   HackathonTeam,
   HackathonSubmission,
   HackathonEvaluation,
+  AtsCriterionScores,
 } from '@/types/hackathons';
+
+const EVALUATION_CRITERIA: { id: keyof AtsCriterionScores; label: string; weight: number }[] = [
+  { id: 'problem_clarity', label: 'Problem clarity', weight: 15 },
+  { id: 'innovation', label: 'Innovation', weight: 20 },
+  { id: 'technical_depth', label: 'Technical depth', weight: 25 },
+  { id: 'completeness', label: 'Completeness', weight: 10 },
+  { id: 'impact_viability', label: 'Impact & viability', weight: 20 },
+  { id: 'presentation_quality', label: 'Presentation quality', weight: 10 },
+];
 
 function getYouTubeEmbedUrl(url?: string | null): string | null {
   if (!url) return null;
@@ -103,49 +105,35 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
         api<{ ok: boolean; evaluation: HackathonEvaluation }>(`/admin/hackathons/${id}/evaluation`),
       ]);
 
-      let hack: Hackathon | null = null;
       if (detail.status === 'fulfilled' && detail.value?.ok) {
-        hack = detail.value.hackathon;
-        setHackathon(hack);
+        setHackathon(detail.value.hackathon);
         setStatements(detail.value.problem_statements || []);
       } else {
-        hack = getMockHackathonById(id);
-        if (hack) {
-          setHackathon(hack);
-          setStatements(hack.problem_statements || []);
-        }
+        toast.error('Failed to load hackathon details');
       }
 
       if (teamRes.status === 'fulfilled' && teamRes.value?.ok) {
         setTeams(teamRes.value.teams || []);
       } else {
-        setTeams(getMockTeamsForHackathon(id));
+        setTeams([]);
       }
 
-      if (hack) {
-        if (subRes.status === 'fulfilled' && subRes.value?.ok && subRes.value.submissions.length > 0) {
-          setSubmissions(subRes.value.submissions);
-        } else {
-          setSubmissions(getMockSubmissions(hack.slug));
-        }
+      if (subRes.status === 'fulfilled' && subRes.value?.ok) {
+        setSubmissions(subRes.value.submissions || []);
+      } else {
+        setSubmissions([]);
+      }
 
-        if (evalRes.status === 'fulfilled' && evalRes.value?.ok && evalRes.value.evaluation) {
-          setEvaluation(evalRes.value.evaluation);
-        } else {
-          setEvaluation(getMockHackathonEvaluation(hack.slug));
+      if (evalRes.status === 'fulfilled' && evalRes.value?.ok && evalRes.value.evaluation) {
+        setEvaluation(evalRes.value.evaluation);
+      } else {
+        setEvaluation(null);
+        if (evalRes.status === 'rejected') {
+          toast.error('Failed to load saved evaluation results.');
         }
       }
     } catch {
-      const mock = getMockHackathonById(id);
-      if (mock) {
-        setHackathon(mock);
-        setStatements(mock.problem_statements || []);
-        setTeams(getMockTeamsForHackathon(id));
-        setSubmissions(getMockSubmissions(mock.slug));
-        setEvaluation(getMockHackathonEvaluation(mock.slug));
-      } else {
-        toast.error('Failed to load hackathon');
-      }
+      toast.error('Failed to load hackathon');
     } finally {
       setLoading(false);
     }
@@ -161,7 +149,11 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
     try {
       const body = new FormData();
       body.append('file', file);
-      const res = await fetch('/api/admin/upload/pdf', { method: 'POST', body });
+      const res = await fetch('/api/admin/upload/pdf', {
+        method: 'POST',
+        body,
+        credentials: 'include',
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload failed');
       setPsFileUrl(data.url);
@@ -219,33 +211,44 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
     }
   };
 
+  const updateMemberAttendance = async (
+    memberId: string | undefined,
+    attendanceStatus: 'registered' | 'attended' | 'absent'
+  ) => {
+    if (!memberId) return;
+    try {
+      await api(`/admin/hackathons/${id}/team-members/${memberId}/attendance`, {
+        method: 'PATCH',
+        body: JSON.stringify({ attendance_status: attendanceStatus }),
+      });
+      setTeams((current) => current.map((team) => ({
+        ...team,
+        members: team.members.map((member) => member.id === memberId
+          ? { ...member, attendance_status: attendanceStatus }
+          : member),
+      })));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update attendance.');
+    }
+  };
+
   const handleRunEvaluation = async () => {
     if (!hackathon) return;
     setEvaluating(true);
     try {
-      let evalData: HackathonEvaluation | null = null;
-      try {
-        const res = await api<{ ok: boolean; evaluation: HackathonEvaluation }>(
-          `/admin/hackathons/${id}/evaluate`,
-          { method: 'POST' }
-        );
-        if (res.ok && res.evaluation) {
-          evalData = res.evaluation;
-        }
-      } catch {
-        evalData = generateMockEvaluation(hackathon, submissions);
-      }
-
-      if (!evalData) {
-        evalData = generateMockEvaluation(hackathon, submissions);
-      }
-
-      setEvaluation(evalData);
-      toast.success(
-        `AI ATS evaluation completed! ${evalData.results.length} submissions evaluated and ranked.`
+      const res = await api<{ ok: boolean; evaluation: HackathonEvaluation }>(
+        `/admin/hackathons/${id}/evaluate`,
+        { method: 'POST' }
       );
-    } catch (err: any) {
-      toast.error(err.message || 'Evaluation failed');
+      if (!res.ok || !res.evaluation) {
+        throw new Error('The HackEval service did not return evaluation results.');
+      }
+      setEvaluation(res.evaluation);
+      toast.success(
+        `AI ATS evaluation completed! ${res.evaluation.results.length} submissions evaluated and ranked.`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Evaluation failed');
     } finally {
       setEvaluating(false);
     }
@@ -258,10 +261,23 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
     }
     setDownloadingReport(true);
     try {
-      await downloadExcelEvaluationReport(hackathon.title, hackathon.slug, evaluation.results);
+      const response = await fetch(`/api/admin/hackathons/${id}/evaluation/report`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || 'Failed to download the evaluation report.');
+      }
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `evaluation_${hackathon.slug}.xlsx`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(url);
       toast.success('Jury Excel report (.xlsx) downloaded successfully');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to export Excel report');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to export Excel report');
     } finally {
       setDownloadingReport(false);
     }
@@ -278,16 +294,33 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
 
   // Metrics calculation
   const topScore =
-    evaluation && evaluation.results.length > 0
-      ? Math.max(...evaluation.results.map((r) => r.total_score))
+    evaluation && evaluation.results.some((result) => result.total_score !== null)
+      ? Math.max(...evaluation.results.flatMap((result) =>
+          result.total_score === null ? [] : [result.total_score]
+        ))
       : null;
+  const scoredResults = evaluation?.results.filter((result) => result.total_score !== null) || [];
   const avgScore =
-    evaluation && evaluation.results.length > 0
+    scoredResults.length > 0
       ? (
-          evaluation.results.reduce((acc, r) => acc + r.total_score, 0) /
-          evaluation.results.length
+          scoredResults.reduce((acc, result) => acc + (result.total_score || 0), 0) /
+          scoredResults.length
         ).toFixed(1)
       : null;
+  const partialResultCount = evaluation?.results.filter((result) => result.status === 'partial').length || 0;
+  const failedResultCount =
+    evaluation?.results.filter((result) => result.status === 'failed' || result.status === 'skipped').length || 0;
+  const criterionAverages = EVALUATION_CRITERIA.map((criterion) => {
+    const scores = scoredResults
+      .map((result) => result.criterion_scores?.[criterion.id])
+      .filter((score): score is number => typeof score === 'number');
+    return {
+      ...criterion,
+      average: scores.length > 0
+        ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+        : null,
+    };
+  });
 
   // Deliverables compliance breakdown
   const fullyCompliantCount = submissions.filter(
@@ -468,22 +501,13 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
               <h2 className="text-base font-mono font-bold text-white flex items-center gap-2">
                 AI ATS Evaluation &amp; Jury Scoring
                 <Badge variant="accent" className="font-mono text-[10px]">
-                  Azure ATS
+                  Integrated HackEval
                 </Badge>
               </h2>
             </div>
             <p className="text-xs text-slate-400 max-w-2xl">
-              Connects to the AI ATS Platform at{' '}
-              <a
-                href="https://hackeval-2030.azurewebsites.net/"
-                target="_blank"
-                rel="noreferrer"
-                className="text-emerald-400 underline hover:text-emerald-300"
-              >
-                hackeval-2030.azurewebsites.net
-              </a>{' '}
-              to evaluate all submitted idea decks stored in Microsoft Azure Blob Storage across 6
-              evaluation dimensions.
+              Runs the bundled multi-agent HackEval evaluator against all submitted idea decks across
+              six evaluation dimensions.
             </p>
           </div>
 
@@ -524,42 +548,74 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
           <span className="text-slate-600">•</span>
           <div className="flex items-center gap-1.5 text-slate-300">
             <Bot className="size-3.5 text-emerald-400" />
-            <span>ATS Engine: <a href="https://hackeval-2030.azurewebsites.net/" target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">hackeval-2030</a></span>
+            <span>ATS Engine: <span className="text-emerald-300">Bundled HackEval service</span></span>
           </div>
           <span className="text-slate-600">•</span>
           <div className="flex items-center gap-1.5 text-slate-300">
-            <FolderGit2 className="size-3.5 text-purple-400" />
-            <span>GitHub: <a href="https://github.com/bharatbushan03/Hackathon-ATS" target="_blank" rel="noreferrer" className="text-purple-300 hover:underline">Hackathon-ATS</a></span>
+            <CheckCircle2 className="size-3.5 text-purple-400" />
+            <span>Rubric: <span className="text-purple-300">6 weighted criteria</span></span>
           </div>
         </div>
 
         {/* Evaluation Summary Stats */}
         {evaluation && evaluation.results.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          <div className="space-y-4 pt-1">
+            <p className="text-[11px] text-slate-500 font-mono">
+              Last evaluated{evaluation.created_at ? ` ${new Date(evaluation.created_at).toLocaleString()}` : ''}
+              {' · '}{evaluation.total_submissions} submission{evaluation.total_submissions === 1 ? '' : 's'} processed
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Evaluated</span>
+              <span className="text-[10px] uppercase font-mono text-slate-400">Scored</span>
               <p className="text-xl font-bold font-mono text-white mt-0.5">
-                {evaluation.results.length} / {submissions.length}
+                {scoredResults.length} <span className="text-xs text-slate-500 font-normal">/ {evaluation.results.length}</span>
               </p>
             </div>
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
               <span className="text-[10px] uppercase font-mono text-slate-400">Top Score</span>
               <p className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
-                {topScore} <span className="text-xs text-slate-500 font-normal">/ 100</span>
+                {topScore ?? '—'} <span className="text-xs text-slate-500 font-normal">/ 100</span>
               </p>
             </div>
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
               <span className="text-[10px] uppercase font-mono text-slate-400">Average Score</span>
               <p className="text-xl font-bold font-mono text-sky-400 mt-0.5">
-                {avgScore} <span className="text-xs text-slate-500 font-normal">/ 100</span>
+                {avgScore ?? '—'} <span className="text-xs text-slate-500 font-normal">/ 100</span>
               </p>
             </div>
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Status</span>
-              <p className="text-sm font-bold font-mono text-emerald-300 mt-1 flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                Ranked &amp; Ready
+              <span className="text-[10px] uppercase font-mono text-slate-400">Needs attention</span>
+              <p className={`text-sm font-bold font-mono mt-1 ${failedResultCount || partialResultCount ? 'text-amber-300' : 'text-emerald-300'}`}>
+                {failedResultCount + partialResultCount} result{failedResultCount + partialResultCount === 1 ? '' : 's'}
               </p>
+            </div>
+            </div>
+
+            <div className="p-4 rounded-lg bg-slate-950/60 border border-slate-800">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h3 className="text-xs font-mono font-semibold text-slate-300 uppercase tracking-wider">
+                  Average rubric performance
+                </h3>
+                <span className="text-[10px] text-slate-500 font-mono">Mean score per criterion · /10</span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
+                {criterionAverages.map((criterion) => (
+                  <div key={criterion.id} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-slate-400">{criterion.label} ({criterion.weight}%)</span>
+                      <span className="text-slate-200">
+                        {criterion.average === null ? '—' : `${criterion.average.toFixed(1)}/10`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        style={{ width: `${criterion.average === null ? 0 : (criterion.average / 10) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -575,10 +631,11 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                 const isGold = r.rank === 1;
                 const isSilver = r.rank === 2;
                 const isBronze = r.rank === 3;
+                const hasScore = r.total_score !== null;
 
                 return (
                   <div
-                    key={`${r.rank}-${r.team_name}`}
+                    key={r.file_name}
                     className={`p-4 rounded-xl border transition-all ${
                       isGold
                         ? 'bg-amber-500/5 border-amber-500/30'
@@ -602,7 +659,7 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                               : 'bg-slate-800 text-slate-300'
                           }`}
                         >
-                          {r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`}
+                          {r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank ? `#${r.rank}` : '—'}
                         </div>
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -611,10 +668,10 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                               {r.team_name}
                             </Badge>
                             <Badge
-                              variant={r.total_score >= 85 ? 'success' : 'accent'}
+                              variant={r.total_score !== null ? (r.total_score >= 85 ? 'success' : 'accent') : 'default'}
                               className="font-mono text-xs font-bold"
                             >
-                              {r.total_score} / 100 · {r.verdict}
+                              {hasScore ? `${r.total_score} / 100 · ${r.verdict}` : `Not scored · ${r.status}`}
                             </Badge>
                           </div>
                           <p className="text-xs text-slate-400 mt-1">{r.summary}</p>
@@ -660,32 +717,32 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                     <div className="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px] font-mono">
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Problem (15%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.problem_clarity}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.problem_clarity : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Innovation (20%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.innovation}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.innovation : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Tech Depth (25%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.technical_depth}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.technical_depth : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Complete (10%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.completeness}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.completeness : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Impact (20%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.impact_viability}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.impact_viability : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                       <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
                         <span className="text-slate-500 block text-[9px] uppercase">Present (10%)</span>
-                        <span className="text-emerald-400 font-bold">{r.criterion_scores.presentation_quality}</span>
+                        <span className="text-emerald-400 font-bold">{hasScore ? r.criterion_scores.presentation_quality : '—'}</span>
                         <span className="text-slate-600">/10</span>
                       </div>
                     </div>
@@ -705,6 +762,63 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                         </div>
                       )}
                     </div>
+                    <details className="mt-3 border-t border-slate-800 pt-2">
+                      <summary className="cursor-pointer text-[11px] font-mono text-emerald-300 hover:text-emerald-200">
+                        Full evaluator feedback and score rationale
+                      </summary>
+                      <div className="grid md:grid-cols-2 gap-4 mt-3 text-xs">
+                        <div className="space-y-3">
+                          {r.criterion_justifications && Object.keys(r.criterion_justifications).length > 0 && (
+                            <div>
+                              <h5 className="font-semibold text-slate-200 mb-1">Score rationale</h5>
+                              <ul className="space-y-1 text-slate-400">
+                                {EVALUATION_CRITERIA.map(({ id, label }) => r.criterion_justifications?.[id] && (
+                                  <li key={id}><span className="text-slate-300">{label}:</span> {r.criterion_justifications[id]}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {r.adjustments && r.adjustments.length > 0 && (
+                            <div>
+                              <h5 className="font-semibold text-amber-300 mb-1">Evidence-based score adjustments</h5>
+                              <ul className="list-disc pl-4 space-y-1 text-slate-400">
+                                {r.adjustments.map((item, index) => <li key={index}>{item}</li>)}
+                              </ul>
+                            </div>
+                          )}
+                          {r.errors && r.errors.length > 0 && (
+                            <div>
+                              <h5 className="font-semibold text-red-300 mb-1">Evaluation issues</h5>
+                              <ul className="list-disc pl-4 space-y-1 text-slate-400">
+                                {r.errors.map((item, index) => <li key={index}>{item}</li>)}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-3">
+                          {r.strengths.length > 0 && (
+                            <div><h5 className="font-semibold text-emerald-300 mb-1">Strengths</h5>
+                              <ul className="list-disc pl-4 space-y-1 text-slate-400">{r.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            </div>
+                          )}
+                          {r.weaknesses.length > 0 && (
+                            <div><h5 className="font-semibold text-slate-200 mb-1">Weaknesses</h5>
+                              <ul className="list-disc pl-4 space-y-1 text-slate-400">{r.weaknesses.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            </div>
+                          )}
+                          {r.recommendations.length > 0 && (
+                            <div><h5 className="font-semibold text-sky-300 mb-1">Recommendations</h5>
+                              <ul className="list-disc pl-4 space-y-1 text-slate-400">{r.recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            </div>
+                          )}
+                          {typeof r.evidence_checked === 'number' && r.evidence_checked > 0 && (
+                            <p className="text-slate-500">
+                              Evidence quotes verified: {r.evidence_verified ?? 0}/{r.evidence_checked}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </details>
                   </div>
                 );
               })}
@@ -1053,9 +1167,24 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
                 </div>
                 <ul className="mt-2 text-xs text-slate-400 space-y-1">
                   {team.members.map((m) => (
-                    <li key={`${team.id}-${m.email}`}>
-                      <span className="text-slate-200">{m.full_name}</span> · {m.email} ·{' '}
-                      {m.college} · {m.role}
+                    <li key={`${team.id}-${m.email}`} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <span className="text-slate-200">{m.full_name}</span> · {m.email} ·{' '}
+                        {m.college} · {m.role}
+                      </span>
+                      <select
+                        aria-label={`Attendance for ${m.full_name}`}
+                        value={m.attendance_status || 'registered'}
+                        onChange={(event) => updateMemberAttendance(
+                          m.id,
+                          event.target.value as 'registered' | 'attended' | 'absent'
+                        )}
+                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-300"
+                      >
+                        <option value="registered">Registered</option>
+                        <option value="attended">Attended</option>
+                        <option value="absent">Absent</option>
+                      </select>
                     </li>
                   ))}
                 </ul>
@@ -1064,6 +1193,8 @@ export default function ManageHackathonPage({ params }: { params: Promise<{ id: 
           </div>
         )}
       </Card>
+
+      <CertificateManagementPanel kind="hackathon" id={id} />
 
       {/* ─── 6. Email Broadcast to Team Leaders ─── */}
       <Card className="p-6 space-y-5">
