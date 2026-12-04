@@ -31,6 +31,8 @@ vgrep_output.txt
 /dist
 /backend/dist
 *.log
+__pycache__/
+.pytest_cache/
 
 
 # misc
@@ -48,6 +50,7 @@ yarn-error.log*
 .env*
 !.env.example
 !backend/.env.example
+!frontend/.env.example
 
 # vercel
 .vercel
@@ -70,11 +73,13 @@ next-env.d.ts
 .windsurfrules
 .gemini
 .copilot
+.worktrees/
 AGENTS.md
 CLAUDE.md
 *.agent.md
 CHAT.md
-# Supabase local CLI cache
+# Supabase local CLI cache & local storage
 supabase/.temp/
+/backend/.local-storage/
 .temp/
 .vscode/
