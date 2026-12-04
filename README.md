@@ -47,6 +47,7 @@
   - **Zero-Server Bulk ZIP Download**: Uses `JSZip` client-side to bundle high-res photo albums directly in the browser—saving server CPU and egress bandwidth.
 - **Engineering Notes & Resources**: Curated course notes, interview preparation guides, university syllabus references, and cheat sheets.
 - **Student Project Showcase**: Peer portfolio hub to showcase repositories, live demos, and technical writeups.
+- **Hackathon Teams & Submissions**: Campus-based registration, proposal uploads, and project submissions.
 - **Authentication & Dashboard**: Supabase-powered authentication, email OTP verification, password recovery, and student profiles.
 
 ### 2. Admin Management Console
@@ -54,6 +55,7 @@
 - **Photo Gallery Management**: Batch upload high-resolution event photos to Supabase Storage or add direct URLs with immediate previews.
 - **Meeting Link Broadcasts**: One-click broadcast of Google Meet / Zoom links with dynamically localized dates and times to all RSVP'd attendees.
 - **Project Submission Review**: Triage student project submissions (Approve/Reject) with automated email feedback receipts.
+- **Integrated Hackathon ATS**: Run the bundled Python/LangGraph evaluator and download six-criterion jury reports without a separate ATS service.
 - **Community Socials & Announcements**: Update campus announcements and manage links (Discord, WhatsApp, GitHub, LinkedIn).
 - **Role-Based Access Control (RBAC)**: Enforces distinct authorization tiers (`student`, `organizer`, `admin`) via JWT session tokens and Row Level Security.
 
@@ -83,7 +85,9 @@ flowchart TD
         Queue -->|Primary| Resend[Resend API]
         Queue -->|Fallback| AzureMail[Azure Communication Services]
         Controllers -->|Blob Storage| AzureOrSupabase[(Storage Buckets)]
+        Controllers -->|Private localhost job calls| HackEval[Bundled Python HackEval evaluator]
     end
+    HackEval -->|Configured model provider| LLM[LLM API]
 ```
 
 ---
@@ -97,6 +101,7 @@ flowchart TD
 | **Icons & Feedback** | [Lucide React](https://lucide.dev/) & [Sonner](https://sonner.emilkowal.ski/) | Clean iconography & toast notifications |
 | **Client Bundling** | [JSZip](https://stuk.github.io/jszip/) | Client-side photo archive ZIP generation |
 | **Backend Framework** | [Node.js](https://nodejs.org/) & [Express.js](https://expressjs.com/) | High-throughput REST API with TypeScript |
+| **Hackathon Evaluation** | Python, FastAPI & LangGraph | Co-deployed multi-agent evaluator for submitted projects |
 | **Validation** | [Zod](https://zod.dev/) | Strict runtime request schema validation |
 | **Database & Auth** | [Supabase](https://supabase.com/) (PostgreSQL) | Managed PostgreSQL with RLS, Auth & Storage |
 | **Large Object Storage** | Supabase Storage & Azure Blob Storage | Event galleries, banners, showcase artifacts |
@@ -121,6 +126,11 @@ CampusCoder/
 │   ├── supabase/migrations/       # Numbered SQL migrations (RLS, schema, triggers, storage)
 │   └── package.json
 │
+├── Hackathon-ATS/                 # Python/LangGraph evaluator (private API on port 8001)
+│   ├── hackeval/                  # Evaluation workflow, document ingestion, scoring, reports
+│   ├── tests/                     # Evaluator unit tests
+│   └── requirements.txt
+│
 ├── frontend/                      # Next.js 15 App Router Frontend (Port 3000)
 │   ├── src/
 │   │   ├── app/                   # App Router pages (events, notes, admin, dashboard, auth)
@@ -135,6 +145,7 @@ CampusCoder/
 │   ├── architecture.md            # Subsystem workflows and design decisions
 │   ├── aws-deployment.md          # Production AWS EC2 deployment walkthrough
 │   ├── email_setup.md             # Resend & Azure Communication setup guide
+│   ├── render-cicd.md             # Render backend deployment through GitHub Actions
 │   ├── security_audit.md          # Security assessment & RLS audit report
 │   └── supabase_setup.md          # Database initialization & migration guide
 │
@@ -149,6 +160,7 @@ CampusCoder/
 
 ### Prerequisites
 - **Node.js**: `v20.0.0` or higher recommended (minimum `v18.18.0`)
+- **Python**: `v3.11` for the integrated HackEval service
 - **npm** or **pnpm**
 - **Supabase Account**: [supabase.com](https://supabase.com) (Free tier works great)
 - **Resend Account**: [resend.com](https://resend.com) (Free tier)
@@ -210,6 +222,10 @@ NEXT_PUBLIC_BACKEND_URL=http://localhost:4000
 > [!NOTE]
 > The frontend does **not** consume Supabase keys directly. All database access and authentication validation are handled securely through the backend Express layer and Next.js proxying.
 
+#### HackEval (`Hackathon-ATS/.env`):
+Create `Hackathon-ATS/.env` from `Hackathon-ATS/.env.example` and configure an LLM provider key. The default provider is NVIDIA, so set `NVIDIA_API_KEY`. Keep this secret out of source control.
+Evaluation results and jury reports are available to admins and campus organizers from the hackathon management page; participant-facing hackathon pages do not publish scores.
+
 ---
 
 ### Step 3: Database & Storage Setup (Supabase)
@@ -240,6 +256,9 @@ npm install
 # Install backend dependencies
 cd backend && npm install && cd ..
 
+# Install evaluator dependencies
+cd Hackathon-ATS && python -m pip install -r requirements-dev.txt && cd ..
+
 # Start frontend dev server (runs on http://localhost:3000)
 npm run dev
 ```
@@ -249,6 +268,12 @@ In a second terminal, start the backend dev server:
 cd backend
 npm run dev
 # Backend runs on http://localhost:4000
+```
+
+In a third terminal, start the integrated evaluator:
+```bash
+cd Hackathon-ATS
+python -m uvicorn hackeval.api:app --host 127.0.0.1 --port 8001
 ```
 
 #### Option B: Independent Terminals
@@ -300,7 +325,7 @@ This script validates:
 5. Backend TypeScript type checking
 6. Backend build (`tsc`)
 
-For production deployment instructions on AWS EC2, Docker, or self-hosted environments, refer to [docs/aws-deployment.md](docs/aws-deployment.md).
+For temporary Render backend deployment through GitHub Actions, refer to [docs/render-cicd.md](docs/render-cicd.md). For AWS EC2, Docker, or self-hosted environments, refer to [docs/aws-deployment.md](docs/aws-deployment.md).
 
 ---
 
