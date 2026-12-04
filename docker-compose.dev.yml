@@ -1,0 +1,12 @@
+# Local development services for CampusCoder
+# Run: docker compose -f docker-compose.dev.yml up -d
+# Stop: docker compose -f docker-compose.dev.yml down
+
+services:
+  mailpit:
+    image: public.ecr.aws/supabase/mailpit:v1.31.3
+    container_name: campuscoder-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP server (used by backend when EMAIL_MODE=docker)
+      - "8025:8025" # Web inbox UI -> http://localhost:8025
