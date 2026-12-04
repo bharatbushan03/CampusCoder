@@ -9,7 +9,7 @@ import { upsertAzure, deleteAzure } from '../lib/azureDb';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
 import { organizerCanAccessHackathon } from '../lib/hackathonScope';
 import { evaluateHackathonSubmissions, buildExcelReport } from '../lib/hackathonAts';
-import { sendAppEmail, ADMIN_EMAIL } from '../lib/email';
+import { sendAppEmail, getAdminEmail } from '../lib/email';
 import { BroadcastEmail } from '../components/emails/BroadcastEmail';
 
 const router = Router();
@@ -292,6 +292,39 @@ router.get('/:id/teams', async (req: AuthedRequest, res: Response) => {
   return res.json({ ok: true, teams: teamsWithMembers });
 });
 
+router.patch('/:id/team-members/:memberId/attendance', async (req: AuthedRequest, res: Response) => {
+  const parsedId = idSchema.safeParse(req.params.id);
+  const parsedMemberId = idSchema.safeParse(req.params.memberId);
+  const attendanceStatus = z.enum(['registered', 'attended', 'absent']).safeParse(req.body.attendance_status);
+  if (!parsedId.success || !parsedMemberId.success || !attendanceStatus.success) {
+    return res.status(400).json({ ok: false, error: 'Invalid hackathon attendance update.' });
+  }
+
+  const loaded = await loadHackathonForStaff(req, parsedId.data);
+  if (loaded.error === 'forbidden') {
+    return res.status(403).json({ ok: false, error: 'You can only manage attendance for your campus.' });
+  }
+  if (!loaded.data) {
+    return res.status(404).json({ ok: false, error: 'Hackathon not found' });
+  }
+
+  const supabase = createAdminClient();
+  const { data: updatedMember, error } = await supabase
+    .from('hackathon_team_members')
+    .update({ attendance_status: attendanceStatus.data })
+    .eq('id', parsedMemberId.data)
+    .eq('hackathon_id', parsedId.data)
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    return res.status(500).json({ ok: false, error: 'Failed to update hackathon attendance.' });
+  }
+  if (!updatedMember) {
+    return res.status(404).json({ ok: false, error: 'Hackathon participant not found.' });
+  }
+  return res.json({ ok: true });
+});
+
 router.delete('/:id/teams/:teamId', async (req: AuthedRequest, res: Response) => {
   const parsedId = idSchema.safeParse(req.params.id);
   const parsedTeam = idSchema.safeParse(req.params.teamId);
@@ -481,7 +514,7 @@ router.post('/:id/evaluate', async (req: AuthedRequest, res: Response) => {
   const supabase = createAdminClient();
 
   // Load submissions for this hackathon
-  const { data: subs } = await (supabase.from('hackathon_submissions' as any) as any)
+  const { data: subs, error: submissionsErr } = await (supabase.from('hackathon_submissions' as any) as any)
     .select(`
       id,
       project_title,
@@ -496,6 +529,16 @@ router.post('/:id/evaluate', async (req: AuthedRequest, res: Response) => {
       hackathon_problem_statements (id, title, track)
     `)
     .eq('hackathon_id', hackathon.id);
+
+  if (submissionsErr && !isMissingTable(submissionsErr)) {
+    return res.status(500).json({ ok: false, error: 'Failed to load submissions for evaluation' });
+  }
+  if (isMissingTable(submissionsErr)) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Hackathon submissions are not available. Apply the latest Supabase migrations first.',
+    });
+  }
 
   const formattedSubmissions = (subs || []).map((s: any) => ({
     id: s.id,
@@ -531,8 +574,18 @@ router.post('/:id/evaluate', async (req: AuthedRequest, res: Response) => {
       },
     ]);
 
-    if (evalSaveErr && !isMissingTable(evalSaveErr)) {
+    if (evalSaveErr) {
       console.warn('[ATS] Could not save evaluation row to DB:', evalSaveErr.message);
+      if (isMissingTable(evalSaveErr)) {
+        return res.status(503).json({
+          ok: false,
+          error: 'Evaluation completed but could not be saved. Apply the latest Supabase migrations first.',
+        });
+      }
+      return res.status(500).json({
+        ok: false,
+        error: 'Evaluation completed but could not be saved to evaluation history.',
+      });
     }
 
     return res.json({
@@ -560,16 +613,30 @@ router.get('/:id/evaluation', async (req: AuthedRequest, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Invalid id' });
   }
 
+  const loaded = await loadHackathonForStaff(req, parsedId.data);
+  if (loaded.error === 'forbidden') {
+    return res.status(403).json({ ok: false, error: 'Forbidden' });
+  }
+  if (!loaded.data) {
+    return res.status(404).json({ ok: false, error: 'Hackathon not found' });
+  }
+
   const supabase = createAdminClient();
   const { data: evalRecord, error } = await (supabase.from('hackathon_evaluations' as any) as any)
     .select('*')
-    .eq('hackathon_id', parsedId.data)
+    .eq('hackathon_id', loaded.data.id)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
 
   if (error && !isMissingTable(error)) {
     return res.status(500).json({ ok: false, error: 'Failed to load evaluation' });
+  }
+  if (isMissingTable(error)) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Evaluation history is not available. Apply the latest Supabase migrations first.',
+    });
   }
 
   return res.json({ ok: true, evaluation: evalRecord || null });
@@ -593,12 +660,22 @@ router.get('/:id/evaluation/report', async (req: AuthedRequest, res: Response) =
   const hackathon = loaded.data;
   const supabase = createAdminClient();
 
-  const { data: evalRecord } = await (supabase.from('hackathon_evaluations' as any) as any)
+  const { data: evalRecord, error: evalErr } = await (supabase.from('hackathon_evaluations' as any) as any)
     .select('*')
     .eq('hackathon_id', hackathon.id)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+
+  if (evalErr && !isMissingTable(evalErr)) {
+    return res.status(500).json({ ok: false, error: 'Failed to load evaluation report' });
+  }
+  if (isMissingTable(evalErr)) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Evaluation history is not available. Apply the latest Supabase migrations first.',
+    });
+  }
 
   if (evalRecord?.report_url) {
     return res.redirect(evalRecord.report_url);
@@ -638,13 +715,15 @@ async function getHackathonOrganizerEmails(supabase: any, college?: string | nul
     });
 
     const list = matched.map((p: any) => p.email.trim().toLowerCase());
-    if (ADMIN_EMAIL && ADMIN_EMAIL.includes('@')) {
-      list.push(ADMIN_EMAIL.trim().toLowerCase());
+    const adminEmail = getAdminEmail();
+    if (adminEmail && adminEmail.includes('@')) {
+      list.push(adminEmail.trim().toLowerCase());
     }
     return Array.from(new Set(list));
   } catch (err) {
     console.warn('[Hackathon Broadcast] Failed to fetch organizers:', err);
-    return ADMIN_EMAIL ? [ADMIN_EMAIL.trim().toLowerCase()] : [];
+    const adminEmail = getAdminEmail();
+    return adminEmail ? [adminEmail.trim().toLowerCase()] : [];
   }
 }
 

@@ -13,8 +13,8 @@ import {
   profileIsComplete,
 } from '../lib/hackathonScope';
 import { uploadToAzureBlob, isAzureStorageConfigured } from '../lib/azureStorage';
+import { uploadToSupabaseBucket } from '../lib/storageUpload';
 import { validateMagicBytes, generateSecureFilename } from '../lib/uploadSecurity';
-import { buildExcelReport } from '../lib/hackathonAts';
 
 const router = Router();
 
@@ -460,10 +460,10 @@ const submissionDocUpload = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    if (['.pdf', '.pptx', '.docx', '.zip'].includes(ext)) {
+    if (['.pdf', '.pptx'].includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF, PPTX, and DOCX documents are allowed.'));
+      cb(new Error('Only PDF and PPTX documents are allowed.'));
     }
   },
 });
@@ -518,35 +518,32 @@ router.post(
       }
     }
 
-    // 2. Fallback to Supabase Storage if Azure is not configured
+    // 2. Supabase Storage / Local Storage fallback
     try {
-      const supabase = createAdminClient();
-      const { error: sbErr } = await supabase.storage
-        .from('documents')
-        .upload(blobPath, req.file.buffer, {
-          contentType,
-          upsert: true,
-        });
+      const { publicUrl, error } = await uploadToSupabaseBucket(
+        'hackathon-submissions',
+        blobPath,
+        req.file.buffer,
+        contentType,
+        { upsert: true }
+      );
 
-      if (!sbErr) {
-        const { data: publicUrlData } = supabase.storage.from('documents').getPublicUrl(blobPath);
+      if (publicUrl && !error) {
         return res.json({
           ok: true,
-          url: publicUrlData.publicUrl,
+          url: publicUrl,
           filename: req.file.originalname,
           provider: 'supabase',
         });
       }
-    } catch {
-      // Fallback
+      console.error('[Hackathon Upload] Storage upload failed:', error);
+    } catch (storageErr: any) {
+      console.error('[Hackathon Upload] Storage exception:', storageErr?.message || storageErr);
     }
 
-    // Demo/offline fallback response
-    return res.json({
-      ok: true,
-      url: `https://campuscoder.blob.core.windows.net/hackathon-submissions/${blobPath}`,
-      filename: req.file.originalname,
-      provider: 'demo_blob',
+    return res.status(500).json({
+      ok: false,
+      error: 'Failed to store submission file. Please try again.',
     });
   }
 );
@@ -680,38 +677,6 @@ router.post('/:slug/submissions', requireAuth, async (req: AuthedRequest, res: R
   }
 
   return res.json({ ok: true, submission: saved });
-});
-
-// Download evaluation Excel report for a completed hackathon
-router.get('/:slug/evaluation/report', async (req: Request, res: Response) => {
-  const slug = String(req.params.slug || '').trim();
-  const { data: hackathon, error } = await loadPublishedBySlug(slug);
-  if (error || !hackathon) {
-    return res.status(404).json({ ok: false, error: 'Hackathon not found' });
-  }
-
-  const supabase = createAdminClient();
-  const { data: evalRecord } = await (supabase.from('hackathon_evaluations' as any) as any)
-    .select('*')
-    .eq('hackathon_id', hackathon.id)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (evalRecord && evalRecord.report_url) {
-    return res.redirect(evalRecord.report_url);
-  }
-
-  // Generate report on the fly
-  const sampleResults = evalRecord?.results || [];
-  const reportBuffer = await buildExcelReport(hackathon.title, sampleResults);
-
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader(
-    'Content-Disposition',
-    `attachment; filename="evaluation_${slug}.xlsx"`
-  );
-  return res.send(reportBuffer);
 });
 
 export { router as hackathonsRouter };
