@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
-import { Shield, Target, Users2, Code2, Users, Trophy, GraduationCap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Shield, Target, Users2, Code2, Users, Trophy } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { TechBackground } from '@/components/animations/TechBackground';
 import { AnimatedSection, AnimatedCard, CounterStat } from '@/components/animations/ScrollAnimations';
+import { api } from '@/lib/api';
 
 const teamMembers = [
   {
@@ -16,7 +17,7 @@ const teamMembers = [
   {
     name: 'Rajeev Sharma',
     role: 'Core Team Member',
-    bio: 'passionate about Machine Learning and AI enthusiast passionate about building developer communities and peer mentorship networks.',
+    bio: 'Machine learning and AI enthusiast who runs study groups and helps students turn coursework into working projects.',
     icon: Code2,
   },
   {
@@ -45,13 +46,62 @@ const teamMembers = [
   }
 ];
 
-const stats = [
-  { value: 200, suffix: '+', label: 'Active Members', icon: Users },
-  { value: 3, suffix: '', label: 'Events Organized', icon: Trophy },
-  { value: 8, suffix: '+', label: 'Mentors', icon: GraduationCap },
+type StatKey = 'communities' | 'events' | 'projects';
+
+const stats: { key: StatKey; label: string; icon: typeof Users }[] = [
+  { key: 'communities', label: 'Communities', icon: Users },
+  { key: 'events', label: 'Events Organized', icon: Trophy },
+  { key: 'projects', label: 'Showcase Projects', icon: Code2 },
 ];
 
+const emptyCounts: Record<StatKey, number | null> = {
+  communities: null,
+  events: null,
+  projects: null,
+};
+
 export default function AboutPageClient() {
+  const [counts, setCounts] = useState(emptyCounts);
+  const [failed, setFailed] = useState<Record<StatKey, boolean>>({
+    communities: false,
+    events: false,
+    projects: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCount = async (key: StatKey, request: Promise<number>) => {
+      try {
+        const count = await request;
+        if (!Number.isSafeInteger(count) || count < 0) {
+          throw new Error(`The ${key} count response was invalid.`);
+        }
+        if (!cancelled) setCounts((current) => ({ ...current, [key]: count }));
+      } catch (error) {
+        console.error(`Failed to load About page ${key} count:`, error);
+        if (!cancelled) setFailed((current) => ({ ...current, [key]: true }));
+      }
+    };
+
+    void loadCount(
+      'events',
+      api<{ ok: boolean; eventCount: number }>('/colleges/event-count').then(({ eventCount }) => eventCount),
+    );
+    void loadCount(
+      'communities',
+      api<{ ok: boolean; clubs: unknown[] }>('/clubs').then(({ clubs }) => clubs.length),
+    );
+    void loadCount(
+      'projects',
+      api<{ ok: boolean; projects: unknown[] }>('/showcase/projects').then(({ projects }) => projects.length),
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="tech-grid min-h-screen py-16 selection:bg-emerald-500/30 relative">
       <TechBackground />
@@ -71,17 +121,26 @@ export default function AboutPageClient() {
         {/* Stats Section */}
         <AnimatedSection className="py-8" delay={0.1}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {stats.map((stat) => (
-              <Card key={stat.label} className="p-8 border-slate-800 bg-slate-900/40 hover:bg-slate-900/60 transition-all text-center group">
-                <div className="size-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-6 mx-auto group-hover:scale-110 group-hover:bg-emerald-500/20 transition-all duration-300">
-                  <stat.icon className="size-6 text-emerald-400" />
-                </div>
-                <h3 className="text-4xl font-extrabold text-white font-mono mb-2">
-                  <CounterStat value={stat.value} suffix={stat.suffix} />
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed font-medium uppercase font-mono tracking-widest">{stat.label}</p>
-              </Card>
-            ))}
+            {stats.map((stat) => {
+              const value = counts[stat.key];
+              const unavailable = failed[stat.key];
+              return (
+                <Card key={stat.label} className="p-8 border-slate-800 bg-slate-900/40 hover:bg-slate-900/60 transition-all text-center group">
+                  <div className="size-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-6 mx-auto group-hover:scale-110 group-hover:bg-emerald-500/20 transition-all duration-300">
+                    <stat.icon className="size-6 text-emerald-400" />
+                  </div>
+                  <h3 className="text-4xl font-extrabold text-white font-mono mb-2" aria-live="polite">
+                    {value === null
+                      ? (unavailable ? '—' : '...')
+                      : <CounterStat value={value} />}
+                  </h3>
+                  <p className="text-sm text-slate-400 leading-relaxed font-medium uppercase font-mono tracking-widest">{stat.label}</p>
+                  <p className="mt-2 text-[10px] text-slate-500">
+                    {unavailable ? 'Live total unavailable' : value === null ? 'Loading live total' : 'Live total from CampusCoder'}
+                  </p>
+                </Card>
+              );
+            })}
           </div>
         </AnimatedSection>
 
@@ -100,7 +159,7 @@ export default function AboutPageClient() {
           </AnimatedSection>
 
           <AnimatedSection className="relative" direction="right" delay={0.2}>
-            <Card className="aspect-video bg-slate-900/40 border-slate-800 p-8 flex flex-col justify-center overflow-hidden">
+            <Card className="relative aspect-video bg-slate-900/40 border-slate-800 p-8 flex flex-col justify-center overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-tr from-emerald-500/10 to-teal-500/10 z-0"></div>
               <div className="relative z-10 space-y-3">
                 <h4 className="text-emerald-400 font-mono text-xs uppercase tracking-widest">Our Core Values</h4>
@@ -137,7 +196,7 @@ export default function AboutPageClient() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {teamMembers.map((member, idx) => (
               <AnimatedCard key={member.name} className="p-8 border-slate-800 bg-slate-950/40 hover:bg-slate-900/60 transition-all flex flex-col h-full items-center text-center gap-y-4" delay={idx * 0.15}>
-                <div className="size-14 rounded-full bg-slate-900 border border-slate-850 flex items-center justify-center shadow-lg">
+                <div className="size-14 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center shadow-lg">
                   <member.icon className="size-6 text-emerald-400" />
                 </div>
                 <div>
