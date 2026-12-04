@@ -1,34 +1,23 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
-  Calendar,
   ArrowRight,
-  MessageSquare,
-  Users,
-  Code2,
-  Target,
-  CheckCircle,
-  ChevronRight,
   BookOpen,
-  Clock,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  FileText,
+  FolderGit2,
   Rocket,
-  Phone,
-  Sparkles,
-  Hash,
-  Quote,
-  BarChart3,
-  TrendingUp,
+  Trophy,
+  UsersRound,
 } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
 import { api } from '@/lib/api';
-import { placeholderEvents } from '@/lib/placeholderData';
-import { EVENT_TIME_LABEL } from '@/lib/eventSchedule';
-import { AnimatedSection } from '@/components/animations/ScrollAnimations';
-import { CommunityHero } from '@/components/home/CommunityHero';
+import type { Community } from '@/lib/communityDirectory';
 
 type EventRow = {
   id: string;
@@ -39,493 +28,631 @@ type EventRow = {
   status: string;
   mode: string;
   date: string;
+  banner_url?: string | null;
+  club?: {
+    banner_url?: string | null;
+  } | null;
 };
 
-const programs = [
-  {
-    title: 'Placement Coding Sprint',
-    description: 'Practice DSA with problem-solving sessions on arrays, strings, DP, graphs, and system design. Led by seniors who have been through campus placements.',
-    gain: 'Mock interviews, resume reviews, and coding assessments',
-    level: 'Intermediate – Advanced',
-    icon: Target,
-  },
-  {
-    title: 'HackerRank Practice Sessions',
-    description: 'Solve curated problems every week with live walkthroughs and complexity analysis.',
-    gain: 'Consistent practice, contest exposure, ranking improvement',
-    level: 'Beginner – Intermediate',
-    icon: Code2,
-  },
-  {
-    title: 'Beginner Coding Workshops',
-    description: 'Build projects with React, Node.js, Python, and modern web tools.',
-    gain: 'Portfolio projects, framework skills, deployment experience',
-    level: 'Beginner – Intermediate',
-    icon: BookOpen,
-  },
-  {
-    title: 'Weekly Code Hour',
-    description: 'Open one-hour sessions to solve problems together, discuss approaches, and debug as a group.',
-    gain: 'Consistency, peer debugging, confidence building',
-    level: 'All levels',
-    icon: Clock,
-  },
-  {
-    title: 'Peer Learning Circles',
-    description: 'Small group study circles focused on specific topics — from Python basics to advanced system design. Learn with classmates at your pace.',
-    gain: 'Collaborative learning, mentorship, accountability',
-    level: 'All levels',
-    icon: Users,
-  },
-];
-
-const howItWorks = [
-  {
-    step: 1,
-    title: 'Register for an event',
-    description: 'Browse upcoming sessions and reserve your spot.',
-    icon: Calendar,
-  },
-  {
-    step: 2,
-    title: 'Join community channels',
-    description: 'Connect with fellow students on Discord and WhatsApp. Get updates, share code, ask questions.',
-    icon: MessageSquare,
-  },
-  {
-    step: 3,
-    title: 'Code with peers',
-    description: 'Show up to sessions, solve problems together, and keep learning.',
-    icon: Rocket,
-  },
-];
-
-const benefits = [
-  {
-    title: 'Build consistency',
-    description: 'Regular weekly sessions keep you coding even when motivation dips. Show up, solve problems, and build a habit.',
-    icon: TrendingUp,
-  },
-  {
-    title: 'Learn with peers',
-    description: 'Stuck on a problem? Someone in the community has solved it before. Ask, discuss, and learn together.',
-    icon: Users,
-  },
-  {
-    title: 'Practice for coding rounds',
-    description: 'Mock interviews, timed contests, and live walkthroughs that mirror real assessment environments.',
-    icon: Code2,
-  },
-  {
-    title: 'Understand coding platforms',
-    description: 'Get comfortable with HackerRank, LeetCode-style interfaces, and submission workflows used in placements.',
-    icon: BarChart3,
-  },
-  {
-    title: 'Prepare for placements gradually',
-    description: 'No last-minute cramming. Start early, follow a path, and build skills step by step with peer support.',
-    icon: Target,
-  },
-];
-
-const founderNote = {
-  text: 'CampusCoder is a student-led community created to help students practice coding consistently and stay connected through events and peer learning.',
-  author: '— Community Organizers',
+type ShowcaseProject = {
+  id: string;
+  title: string;
+  tagline: string;
+  description?: string | null;
+  techStack: string[];
+  category: string;
+  githubUrl?: string | null;
+  authorName?: string | null;
 };
 
-const communityChannels = [
-  {
-    platform: 'Discord',
-    url: 'https://discord.gg/VdsX64E5E',
-    description: 'Daily coding discussions, event announcements, live help channels, and voice sessions.',
-    icon: MessageSquare,
-    cta: 'Join Discord',
-    variant: 'primary' as const,
-  },
-  {
-    platform: 'WhatsApp',
-    url: 'https://chat.whatsapp.com/KLOHfAjbu91IP5C9SqPnP2',
-    description: 'Quick updates, poll reminders, and peer chats. Best for staying in touch on the go.',
-    icon: Phone,
-    cta: 'Join WhatsApp',
-    variant: 'secondary' as const,
-  },
-];
-
-const snapshotDefaults = {
-  firstSession: 'May 2026',
-  studentsAttended: 30,
-  upcomingWorkshops: 3,
-  practiceCommunity: '12+ weekly participants',
+type ResourceRow = {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  created_at: string;
 };
 
-function getSlug(title: string) {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+function GithubMark({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.48 0-.24-.01-.87-.01-1.7-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.36 1.12 2.94.86.09-.67.35-1.12.63-1.38-2.22-.26-4.55-1.14-4.55-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.32.1-2.75 0 0 .84-.27 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.32 2.75-1.05 2.75-1.05.55 1.43.2 2.49.1 2.75.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.48A10.04 10.04 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+    </svg>
+  );
+}
+
+function formatCount(value: number): string {
+  return value > 0 ? String(value) : '0';
+}
+
+function formatEventDate(value: string): string {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (!year || !month || !day || month < 1 || month > 12) return value;
+  return `${months[month - 1]} ${day}, ${year}`;
+}
+
+function formatUpdated(value: string, now: number | null): string {
+  if (now == null) return 'Recently added';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Recently added';
+  const days = Math.floor((now - date.getTime()) / 86_400_000);
+  if (days <= 0) return 'Updated today';
+  if (days === 1) return 'Updated 1 day ago';
+  if (days < 14) return `Updated ${days} days ago`;
+  return `Updated ${formatEventDate(value)}`;
+}
+
+function visibleSlots() {
+  if (typeof window === 'undefined') return 3;
+  if (window.innerWidth >= 1024) return 3;
+  if (window.innerWidth >= 640) return 2;
+  return 1;
+}
+
+function SlideRow({
+  count,
+  children,
+}: {
+  count: number;
+  children: React.ReactNode;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const overflow = el.scrollWidth - el.clientWidth > 8;
+      setEdges({
+        left: overflow && el.scrollLeft > 8,
+        right: overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 8,
+      });
+    };
+
+    update();
+    const frame = requestAnimationFrame(update);
+    el.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', update);
+      observer.disconnect();
+    };
+  }, [count]);
+
+  const nudge = (direction: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const card = el.querySelector<HTMLElement>('[data-slide]');
+    const gap = 16;
+    const width = card ? card.getBoundingClientRect().width + gap : el.clientWidth / visibleSlots();
+    el.scrollBy({ left: direction * width, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative">
+      {edges.left && (
+        <button
+          type="button"
+          aria-label="Show previous"
+          onClick={() => nudge(-1)}
+          className="absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40"
+          style={{ left: 8 }}
+        >
+          <ChevronLeft className="size-5" />
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        className="@container flex snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+      {edges.right && (
+        <button
+          type="button"
+          aria-label="Show next"
+          onClick={() => nudge(1)}
+          className="absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40"
+          style={{ right: 8 }}
+        >
+          <ChevronRight className="size-5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const slideClass = 'w-[100cqw] shrink-0 snap-start sm:w-[calc((100cqw-1rem)/2)] lg:w-[calc((100cqw-2rem)/3)]';
+
+function CardBanner({
+  src,
+  alt,
+  pendingLabel,
+}: {
+  src?: string | null;
+  alt: string;
+  pendingLabel?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const showImage = Boolean(src) && !failed;
+
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-[#10192b]">
+      {showImage ? (
+        <Image
+          src={src as string}
+          alt={alt}
+          fill
+          unoptimized
+          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+          className="object-cover"
+          onError={() => setFailed(true)}
+        />
+      ) : pendingLabel ? (
+        <div className="absolute inset-0 bg-[linear-gradient(165deg,#152033_0%,#0c1424_55%,#10182a_100%)]">
+          <div
+            className="absolute inset-0 opacity-80"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px)',
+              backgroundSize: '26px 26px',
+              maskImage: 'radial-gradient(circle at 50% 38%, black, transparent 70%)',
+              WebkitMaskImage: 'radial-gradient(circle at 50% 38%, black, transparent 70%)',
+            }}
+          />
+          <div className="absolute -left-10 -top-12 size-40 rounded-full bg-emerald-400/15 blur-3xl" />
+          <div className="absolute -right-8 bottom-6 size-28 rounded-full bg-sky-400/10 blur-3xl" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 pb-8">
+            <span className="flex size-12 items-center justify-center rounded-2xl border border-dashed border-white/20 bg-white/[0.04] text-emerald-200 shadow-[0_8px_30px_rgba(0,0,0,0.25)]">
+              <FolderGit2 className="size-5" />
+            </span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-200">
+              {pendingLabel}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.28),transparent_55%),linear-gradient(160deg,#122033,#0b1220)]" />
+      )}
+      {pendingLabel && !showImage ? (
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 to-transparent" />
+      ) : (
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+      )}
+    </div>
+  );
+}
+
+function FlipCard({
+  href,
+  name,
+  banner,
+  pendingLabel,
+  children,
+  action,
+}: {
+  href: string;
+  name: string;
+  banner?: string | null;
+  pendingLabel?: string;
+  children: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  const [flipped, setFlipped] = useState(false);
+
+  return (
+    <div
+      className="h-56"
+      style={{ perspective: 1200 }}
+      onMouseEnter={() => setFlipped(true)}
+      onMouseLeave={() => setFlipped(false)}
+      onFocus={() => setFlipped(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFlipped(false);
+      }}
+    >
+      <div
+        className="relative h-full w-full transition-transform duration-700 ease-in-out motion-reduce:duration-150"
+        style={{
+          transformStyle: 'preserve-3d',
+          transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+        }}
+      >
+        <div
+          className="absolute inset-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1424]"
+          style={{ backfaceVisibility: 'hidden', pointerEvents: flipped ? 'none' : 'auto' }}
+          aria-hidden={flipped}
+        >
+          <Link href={href} className="relative block h-full" tabIndex={flipped ? -1 : 0}>
+            <CardBanner src={banner} alt={`${name} banner`} pendingLabel={pendingLabel} />
+            <span className="absolute bottom-3 right-3 max-w-[80%] text-right text-sm font-semibold leading-snug text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+              {name}
+            </span>
+          </Link>
+        </div>
+        <div
+          className="absolute inset-0 overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#10192b]"
+          style={{
+            backfaceVisibility: 'hidden',
+            transform: 'rotateY(180deg)',
+            pointerEvents: flipped ? 'auto' : 'none',
+          }}
+          aria-hidden={!flipped}
+        >
+          <div className="relative flex h-full flex-col p-4">
+            <Link href={href} className="absolute inset-0" aria-label={name} tabIndex={flipped ? 0 : -1} />
+            <div className="pointer-events-none relative z-10 flex h-full flex-col">
+              {children}
+              {action ? <div className="pointer-events-auto relative z-10 mt-3">{action}</div> : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SectionHeading({
+  icon: Icon,
+  title,
+  subtitle,
+  href,
+  action,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  subtitle: string;
+  href: string;
+  action: string;
+}) {
+  return (
+    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
+          <Icon className="size-4" />
+        </span>
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">{title}</h2>
+          <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
+        </div>
+      </div>
+      <Link
+        href={href}
+        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 px-3.5 py-1.5 text-sm font-medium text-emerald-300 hover:bg-emerald-400/10"
+      >
+        {action} <ArrowRight className="size-4" />
+      </Link>
+    </div>
+  );
+}
+
+function eventLabel(type: string) {
+  const value = type.toLowerCase();
+  if (value.includes('hack')) return 'Hackathon';
+  if (value.includes('workshop')) return 'Workshop';
+  return type.replace(/_/g, ' ');
 }
 
 export default function HomePage() {
-  const [featuredEvent, setFeaturedEvent] = useState<EventRow | null>(null);
-  const [completedEvents, setCompletedEvents] = useState<EventRow[]>([]);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [events, setEvents] = useState<EventRow[]>([]);
+  const [projects, setProjects] = useState<ShowcaseProject[]>([]);
+  const [resources, setResources] = useState<ResourceRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const data = await api<{ ok: boolean; featured: EventRow[]; pastEvents: EventRow[] }>('/events/featured');
-
-        if (data.featured && data.featured.length > 0) {
-          setFeaturedEvent(data.featured[0]);
-        }
-        if (data.pastEvents && data.pastEvents.length > 0) {
-          setCompletedEvents(data.pastEvents);
-        }
-      } catch {
-        // Use placeholder fallbacks
-      }
-    };
-
-    void fetchData();
+    setNow(Date.now());
   }, []);
 
-  const fallbackEvent = placeholderEvents[0];
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      api<{ ok: boolean; clubs: Community[] }>('/clubs').catch(() => ({ ok: false, clubs: [] as Community[] })),
+      api<{ ok: boolean; events: EventRow[] }>('/events').catch(() => ({ ok: false, events: [] as EventRow[] })),
+      api<{ ok: boolean; projects: ShowcaseProject[] }>('/showcase/projects').catch(() => ({ ok: false, projects: [] as ShowcaseProject[] })),
+      api<{ ok: boolean; resources: ResourceRow[] }>('/resources').catch(() => ({ ok: false, resources: [] as ResourceRow[] })),
+    ]).then(([clubs, eventData, projectData, resourceData]) => {
+      if (cancelled) return;
+      setCommunities(clubs.clubs || []);
+      setEvents(eventData.events || []);
+      setProjects(projectData.projects || []);
+      setResources(resourceData.resources || []);
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const upcoming = events.filter((event) => {
+    const day = new Date(`${event.date.slice(0, 10)}T12:00:00`).getTime();
+    return event.status === 'published' && Number.isFinite(day) && day >= today.getTime();
+  });
+  const visibleResources = resources.slice(0, 3);
 
   return (
-    <div className="min-h-screen">
-      {/* ─── HERO ─── */}
-      <CommunityHero />
-
-      {/* ─── COMMUNITY SNAPSHOT ─── */}
-      <section className="py-12 md:py-16 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center mb-8 md:mb-10" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-              Community snapshot
-            </h2>
-            <p className="text-sm text-slate-400 mt-2">
-              Real activity from a growing student coding community.
-            </p>
-          </AnimatedSection>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-            <div className="text-center p-5 rounded-xl border border-slate-800/60 bg-slate-900/30">
-              <Calendar className="size-5 text-emerald-400 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-slate-50">First session</p>
-              <p className="text-xs text-slate-500 mt-1 font-mono">{snapshotDefaults.firstSession}</p>
-            </div>
-            <div className="text-center p-5 rounded-xl border border-slate-800/60 bg-slate-900/30">
-              <Users className="size-5 text-emerald-400 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-slate-50">Students attended</p>
-              <p className="text-xs text-slate-500 mt-1 font-mono">{snapshotDefaults.studentsAttended}+</p>
-            </div>
-            <div className="text-center p-5 rounded-xl border border-slate-800/60 bg-slate-900/30">
-              <Sparkles className="size-5 text-emerald-400 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-slate-50">Upcoming workshops</p>
-              <p className="text-xs text-slate-500 mt-1 font-mono">{snapshotDefaults.upcomingWorkshops}</p>
-            </div>
-            <div className="text-center p-5 rounded-xl border border-slate-800/60 bg-slate-900/30">
-              <Hash className="size-5 text-emerald-400 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-slate-50">Active practice</p>
-              <p className="text-xs text-slate-500 mt-1 font-mono">{snapshotDefaults.practiceCommunity}</p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#050816] text-slate-100">
+      <section className="relative overflow-hidden border-b border-white/[0.06] pb-14 pt-14 md:pb-20 md:pt-20">
+        <div className="pointer-events-none absolute inset-0">
+          <div className="absolute -right-10 top-0 h-[28rem] w-[40rem] rounded-full bg-emerald-400/15 blur-[120px]" />
+          <div className="absolute right-24 top-24 h-72 w-72 rounded-full bg-cyan-400/10 blur-[90px]" />
+          <div className="absolute bottom-0 left-0 h-64 w-80 rounded-full bg-indigo-500/10 blur-[100px]" />
+          <div
+            className="absolute inset-0 opacity-[0.35]"
+            style={{
+              backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
+              backgroundSize: '28px 28px',
+              maskImage: 'linear-gradient(to bottom, black, transparent 85%)',
+            }}
+          />
         </div>
-      </section>
 
-      {/* ─── ABOUT ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="max-w-3xl mx-auto text-center space-y-6" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-              Learn with people headed the same way
-            </h2>
-            <p className="text-sm md:text-base text-slate-400 leading-relaxed">
-              Most students learn to code alone — jumping between tutorials, unsure what to focus on. CampusCoder gives you structure, peer accountability, and guidance from seniors who have been through the same journey.
+        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:px-8">
+          <div>
+            <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
+              Build. Connect. <span className="text-emerald-400">Innovate.</span>
+            </h1>
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-400 sm:text-lg">
+              Join your college&apos;s developer ecosystem — discover events, connect with communities, access resources and showcase your skills.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+              <Link href="/communities" className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-500 px-5 text-sm font-semibold text-[#06281c] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-emerald-400">
+                <UsersRound className="size-4" /> Explore Communities <ArrowRight className="size-4" />
+              </Link>
+              <Link href="/events" className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-5 text-sm font-semibold text-white hover:bg-white/[0.08]">
+                <CalendarDays className="size-4" /> View Events
+              </Link>
+            </div>
+            <div className="mt-8 grid grid-cols-2 gap-5 sm:grid-cols-4">
               {[
-                { label: 'Structured path', desc: 'No more guessing what to learn next' },
-                { label: 'Peer accountability', desc: 'Code with friends, stay consistent' },
-                { label: 'Placement ready', desc: 'Build skills that matter for interviews' },
+                { icon: Code2, value: formatCount(events.length), label: 'Events' },
+                { icon: UsersRound, value: formatCount(communities.length), label: 'Communities' },
+                { icon: FolderGit2, value: formatCount(projects.length), label: 'Projects' },
+                { icon: Trophy, value: formatCount(resources.length), label: 'Resources' },
               ].map((item) => (
-                <div key={item.label} className="rounded-lg border border-slate-800/60 bg-slate-900/30 p-4 text-left">
-                  <p className="text-sm font-semibold text-slate-200">{item.label}</p>
-                  <p className="text-xs text-slate-500 mt-1">{item.desc}</p>
+                <div key={item.label}>
+                  <div className="flex items-center gap-2 text-emerald-300">
+                    <item.icon className="size-4" />
+                    <span className="text-lg font-bold text-white">{loading ? '—' : item.value}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">{item.label}</p>
                 </div>
               ))}
             </div>
-          </AnimatedSection>
-        </div>
-      </section>
+          </div>
 
-      {/* ─── PROGRAMS ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-12 space-y-3" direction="up">
-              <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-                What we offer
-              </h2>
-              <p className="text-sm text-slate-400">
-                Sessions built around practice, projects, and peer learning.
-              </p>
-          </AnimatedSection>
-          <div className="space-y-4">
-            {programs.map((program, idx) => (
-              <AnimatedSection key={program.title} delay={idx * 0.05}>
-                <Card hoverEffect className="p-5 md:p-6">
-                  <div className="flex flex-col md:flex-row md:items-start gap-4 md:gap-6">
-                    <div className="flex items-center justify-center size-10 rounded-lg bg-slate-800 border border-slate-700 shrink-0">
-                      <program.icon className="size-5 text-emerald-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
-                        <h3 className="text-base md:text-lg font-semibold text-slate-50">
-                          {program.title}
-                        </h3>
-                        <Badge variant="default" className="shrink-0">
-                          {program.level}
-                        </Badge>
-                      </div>
-                      <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-                        {program.description}
-                      </p>
-                      <div className="flex items-center gap-2 mt-3 text-xs text-emerald-400">
-                        <CheckCircle className="size-3.5" />
-                        <span>{program.gain}</span>
-                      </div>
-                    </div>
-                  </div>
-                </Card>
-              </AnimatedSection>
-            ))}
+          <div className="relative mx-auto w-full max-w-xl">
+            <Image
+              src="/hero-laptop-art.png"
+              alt="CampusCoder laptop"
+              width={834}
+              height={660}
+              priority
+              className="h-auto w-full"
+            />
           </div>
         </div>
       </section>
 
-      {/* ─── STUDENT BENEFITS ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-12 space-y-3" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-              What students get out of it
-            </h2>
-            <p className="text-sm text-slate-400">
-              Real outcomes from showing up consistently and coding with peers.
-            </p>
-          </AnimatedSection>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {benefits.map((benefit, idx) => (
-              <AnimatedSection key={benefit.title} delay={idx * 0.06}>
-                <Card hoverEffect className="p-5 h-full">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="flex items-center justify-center size-9 rounded-lg bg-slate-800 border border-slate-700 shrink-0">
-                      <benefit.icon className="size-4 text-emerald-400" />
-                    </div>
-                    <h3 className="text-sm font-semibold text-slate-50">{benefit.title}</h3>
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">{benefit.description}</p>
-                </Card>
-              </AnimatedSection>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ─── FEATURED EVENT ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-10 space-y-3" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-                Next event
-            </h2>
-            <p className="text-sm text-slate-400">
-                See what is coming up and grab your spot.
-            </p>
-          </AnimatedSection>
-
-          {(featuredEvent || fallbackEvent) && (
-            <AnimatedSection className="max-w-2xl mx-auto" delay={0.1}>
-              <Card hoverEffect className="p-6 md:p-8">
-                <div className="flex flex-col md:flex-row gap-6">
-                  <div className="flex-1 space-y-4">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="accent">
-                        {(featuredEvent?.event_type || fallbackEvent.type).replace('_', ' ')}
-                      </Badge>
-                    </div>
-                    <h3 className="text-xl md:text-2xl font-bold text-slate-50 leading-tight">
-                      {featuredEvent?.title || fallbackEvent.title}
-                    </h3>
-                    <p className="text-sm text-slate-400 leading-relaxed line-clamp-2">
-                      {featuredEvent?.short_description || fallbackEvent.description}
-                    </p>
-                    <div className="flex flex-wrap gap-4 text-xs text-slate-500">
-                      <span className="flex items-center gap-1.5">
-                        <Calendar className="size-3.5 text-slate-600" />
-                        {featuredEvent?.date}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="size-3.5 text-slate-600" />
-                        {EVENT_TIME_LABEL}
-                      </span>
-                    </div>
-                    <Link
-                      href={`/events/${featuredEvent?.slug || getSlug(fallbackEvent.title)}`}
-                    >
-                      <Button variant="primary" size="md" className="mt-2">
-                        View details <ChevronRight className="ml-1 size-4" />
-                      </Button>
-                    </Link>
-                  </div>
-                </div>
-              </Card>
-            </AnimatedSection>
-          )}
-
-          <div className="text-center mt-8">
-            <Link href="/events">
-              <Button variant="outline" size="md">
-                View all events <ArrowRight className="ml-2 size-4" />
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ─── PAST EVENTS ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-12 space-y-3" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-              Past events
-            </h2>
-            <p className="text-sm text-slate-400">
-              Sessions we have run so far in the community.
-            </p>
-          </AnimatedSection>
-
-          {completedEvents.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {completedEvents.map((ev, idx) => (
-                <AnimatedSection key={ev.id} delay={idx * 0.08}>
-                  <Card hoverEffect className="p-5 h-full flex flex-col">
-                    <div className="flex items-center justify-between mb-3">
-                      <Badge variant="default">{ev.event_type.replace('_', ' ')}</Badge>
-                      <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-mono font-medium border bg-slate-800 border-slate-700 text-slate-400 capitalize">
-                        Completed
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-semibold text-slate-50 leading-snug mb-2">{ev.title}</h3>
-                    <p className="text-xs text-slate-500 leading-relaxed line-clamp-2 flex-1">
-                      {ev.short_description || 'No description available.'}
-                    </p>
-                    <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-900 text-xs text-slate-500">
-                      <span>{ev.date ? ev.date : 'TBC'}</span>
-                      <Link href={`/events/${ev.slug}`} className="text-emerald-400 hover:text-emerald-300 flex items-center gap-1">
-                        Details <ArrowRight className="size-3" />
-                      </Link>
-                    </div>
-                  </Card>
-                </AnimatedSection>
-              ))}
-            </div>
-          ) : (
-            <AnimatedSection delay={0.05}>
-              <div className="text-center py-12 bg-slate-900/10 border border-slate-900 rounded-xl">
-                <p className="text-xs text-slate-500 font-mono">Past events will appear here once sessions are completed.</p>
-              </div>
-            </AnimatedSection>
-          )}
-
-          <div className="text-center mt-8">
-            <Link href="/events/archive">
-              <Button variant="outline" size="md">
-                View event archive <ArrowRight className="ml-2 size-4" />
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ─── HOW IT WORKS ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-12 space-y-3" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-                How to get started
-            </h2>
-            <p className="text-sm text-slate-400">
-                Join an event, connect with the community, and grow with peers.
-            </p>
-          </AnimatedSection>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {howItWorks.map((step, idx) => (
-              <AnimatedSection key={step.step} delay={idx * 0.1} className="text-center">
-                <div className="flex items-center justify-center size-14 rounded-xl bg-slate-800 border border-slate-700 mx-auto">
-                  <step.icon className="size-6 text-emerald-400" />
-                </div>
-                <div className="mt-2 mb-4 text-sm font-mono text-slate-500 font-bold">
-                  Step {step.step}
-                </div>
-                <h3 className="text-lg font-semibold text-slate-50">{step.title}</h3>
-                <p className="text-sm text-slate-400 mt-2 max-w-xs mx-auto leading-relaxed">
-                  {step.description}
-                </p>
-              </AnimatedSection>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ─── COMMUNITY CHANNELS ─── */}
-      <section className="py-12 md:py-24 border-b border-slate-800/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="text-center max-w-2xl mx-auto mb-12 space-y-3" direction="up">
-            <h2 className="text-2xl md:text-3xl font-bold text-slate-50">
-              Community channels
-            </h2>
-            <p className="text-sm text-slate-400">
-              Two ways to stay connected. Pick the one that works for you.
-            </p>
-          </AnimatedSection>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
-            {communityChannels.map((channel) => (
-              <AnimatedSection key={channel.platform} delay={0.1}>
-                <Card hoverEffect className="p-6 h-full">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="flex items-center justify-center size-10 rounded-lg bg-slate-800 border border-slate-700 shrink-0">
-                      <channel.icon className="size-5 text-emerald-400" />
-                    </div>
-                    <h3 className="text-base font-semibold text-slate-50">{channel.platform}</h3>
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed mb-5">
-                    {channel.description}
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <SectionHeading
+          icon={UsersRound}
+          title="Our Communities"
+          subtitle="Explore the different communities in your college"
+          href="/communities"
+          action="View All Communities"
+        />
+        {communities.length > 0 ? (
+          <SlideRow count={communities.length}>
+            {communities.map((community) => (
+              <div key={community.id} data-slide className={slideClass}>
+                <FlipCard
+                  href={`/communities/${encodeURIComponent(community.slug)}`}
+                  name={community.name}
+                  banner={community.banner_url}
+                >
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                    {community.college || 'Campus'} · {community.category || 'Community'}
                   </p>
-                  <a href={channel.url} target="_blank" rel="noopener noreferrer">
-                    <Button variant={channel.variant} size="md" className="w-full">
-                      {channel.cta}
-                    </Button>
-                  </a>
-                </Card>
-              </AnimatedSection>
+                  <h3 className="mt-2 line-clamp-2 text-base font-semibold text-white">{community.name}</h3>
+                  <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-slate-300">
+                    {community.description || 'Learn. Build. Grow together.'}
+                  </p>
+                </FlipCard>
+              </div>
             ))}
+          </SlideRow>
+        ) : (
+          <EmptyPanel text={loading ? 'Loading communities…' : 'Communities will appear here once clubs are published.'} href="/communities" action="Open communities" />
+        )}
+      </section>
+
+      <section className="border-y border-white/[0.06] bg-[#070d18]">
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+          <SectionHeading
+            icon={CalendarDays}
+            title="Upcoming Events"
+            subtitle="Don't miss out on the latest events and opportunities"
+            href="/events"
+            action="View All Events"
+          />
+          {upcoming.length > 0 ? (
+            <SlideRow count={upcoming.length}>
+              {upcoming.map((event) => {
+                return (
+                  <div key={event.id} data-slide className={slideClass}>
+                    <FlipCard
+                      href={`/events/${event.slug}`}
+                      name={event.title}
+                      banner={event.banner_url || event.club?.banner_url}
+                    >
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                        {formatEventDate(event.date)} · {event.mode || 'Campus'}
+                      </p>
+                      <h3 className="mt-2 line-clamp-2 text-base font-semibold text-white">{event.title}</h3>
+                      <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-slate-300">
+                        {event.short_description?.trim() || eventLabel(event.event_type)}
+                      </p>
+                    </FlipCard>
+                  </div>
+                );
+              })}
+            </SlideRow>
+          ) : (
+            <EmptyPanel text={loading ? 'Loading events…' : 'Nothing is scheduled ahead of today. Past sessions are in the archive.'} href="/events/archive" action="View past events" />
+          )}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <SectionHeading
+          icon={FolderGit2}
+          title="Student Project Showcase"
+          subtitle="Explore amazing projects built by our students"
+          href="/showcase"
+          action="View All Projects"
+        />
+        {projects.length > 0 ? (
+          <SlideRow count={projects.length}>
+            {projects.map((project) => {
+              const stack = (project.techStack.length ? project.techStack : [project.category]).slice(0, 3);
+              return (
+                <div key={project.id} data-slide className={slideClass}>
+                  <FlipCard
+                    href="/showcase"
+                    name={project.title}
+                    pendingLabel="Feature pending"
+                    action={project.githubUrl ? (
+                      <a
+                        href={project.githubUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Open ${project.title} repository`}
+                        className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 text-white hover:border-emerald-400/50 hover:text-emerald-300"
+                      >
+                        <GithubMark className="size-4" />
+                      </a>
+                    ) : null}
+                  >
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                      {project.authorName || 'Student'}
+                    </p>
+                    <h3 className="mt-2 line-clamp-2 text-base font-semibold text-white">{project.title}</h3>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {stack.map((tag) => (
+                        <span key={tag} className="rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-slate-300">{tag}</span>
+                      ))}
+                    </div>
+                  </FlipCard>
+                </div>
+              );
+            })}
+          </SlideRow>
+        ) : (
+          <EmptyPanel text={loading ? 'Loading projects…' : 'Student projects will show up here after the first submissions.'} href="/showcase" action="Open showcase" />
+        )}
+      </section>
+
+      <section className="border-t border-white/[0.06]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:px-8">
+          <div>
+            <SectionHeading
+              icon={BookOpen}
+              title="Learning Resources"
+              subtitle="Level up your skills with curated resources"
+              href="/resources"
+              action="View All"
+            />
+            {visibleResources.length > 0 ? (
+              <div className="space-y-3">
+                {visibleResources.map((resource) => (
+                  <Link key={resource.id} href="/resources" className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#0c1424] px-4 py-3 hover:border-emerald-400/30">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <FileText className="size-4 shrink-0 text-sky-300" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-white">{resource.title}</span>
+                        <span className="mt-0.5 block truncate text-xs text-slate-500">{resource.description || resource.category}</span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-500">{formatUpdated(resource.created_at, now)}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <EmptyPanel text={loading ? 'Loading resources…' : 'Resources will appear here once they are published.'} href="/resources" action="Open resources" />
+            )}
+          </div>
+
+          <div>
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/20 bg-amber-400/10 text-amber-200">
+                  <Trophy className="size-4" />
+                </span>
+                <div>
+                  <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">Leaderboard</h2>
+                  <p className="mt-1 text-sm text-slate-400">Top contributors this month</p>
+                </div>
+              </div>
+              <Link href="/leaderboard" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 px-3.5 py-1.5 text-sm font-medium text-emerald-300 hover:bg-emerald-400/10">
+                View All <ArrowRight className="size-4" />
+              </Link>
+            </div>
+            <div className="rounded-2xl border border-dashed border-amber-400/25 bg-amber-400/[0.04] p-6">
+              <p className="text-sm font-semibold text-amber-100">Rankings are not live yet</p>
+              <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                Contributor points will show here once the coding-platform leaderboard is connected.
+              </p>
+              <Link href="/leaderboard" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-emerald-300 hover:text-emerald-200">
+                Open leaderboard <ArrowRight className="size-4" />
+              </Link>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ─── FOUNDER NOTE ─── */}
-      <section className="py-12 md:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <AnimatedSection className="max-w-2xl mx-auto text-center space-y-4" direction="up">
-            <Quote className="size-8 text-emerald-400/50 mx-auto" />
-            <p className="text-sm md:text-base text-slate-400 leading-relaxed italic">
-              &ldquo;{founderNote.text}&rdquo;
-            </p>
-            <p className="text-xs text-slate-600 font-mono">{founderNote.author}</p>
-          </AnimatedSection>
+      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#0c1424] px-5 py-5 sm:px-8 sm:py-7">
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(16,185,129,0.95)_0%,rgba(13,148,136,0.88)_46%,rgba(109,40,217,0.92)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_100%_0%,rgba(255,255,255,0.2),transparent_36%)]" />
+          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/25">
+                <Rocket className="size-6" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold leading-tight text-white sm:text-2xl">Be a part of CampusCoder!</h2>
+                <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-white/90">
+                  Join your college&apos;s developer community today and grow together.
+                </p>
+              </div>
+            </div>
+            <Link href="/signup" className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#06281c] shadow-lg shadow-black/10 hover:bg-emerald-50 sm:w-auto">
+              Join Now <ArrowRight className="size-4" />
+            </Link>
+          </div>
         </div>
       </section>
     </div>
   );
 }
 
+function EmptyPanel({ text, href, action }: { text: string; href: string; action: string }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-white/10 bg-[#0c1424]/60 px-5 py-8 text-sm text-slate-400">
+      <p>{text}</p>
+      <Link href={href} className="mt-3 inline-flex items-center gap-1 font-medium text-emerald-300 hover:text-emerald-200">
+        {action} <ArrowRight className="size-4" />
+      </Link>
+    </div>
+  );
+}
