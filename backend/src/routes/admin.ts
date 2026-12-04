@@ -2147,7 +2147,7 @@ router.post('/resources/seed', async (_req: Request, res: Response) => {
     {
       title: 'CodeSignal DSA',
       description: 'Practice DSA problems with interactive coding environment and skill assessment tests.',
-      link: 'https:// computerscience.signald.com/',
+      link: 'https://codesignal.com/',
       category: 'dsa',
       is_active: true,
     },
@@ -2990,7 +2990,7 @@ router.post('/notes', async (req: AuthedRequest, res: Response) => {
 
   if (error && (error.code === 'PGRST204' || error.message?.includes('folder_id') || error.message?.includes('schema cache'))) {
     console.warn('[Supabase] folder_id column not yet in Supabase schema cache. Retrying single note insert without folder fields.');
-    const { folder_id: _f, folder_name: _fn, ...rest } = parsed.data;
+    const { folder_id: _f, folder_name: _fn, ...rest } = notePayload;
     const fallbackResult = await supabase
       .from('notes')
       .insert([rest])

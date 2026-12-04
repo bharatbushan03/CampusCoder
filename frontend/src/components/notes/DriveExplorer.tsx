@@ -451,11 +451,10 @@ export function DriveExplorer({
 
       setUploadProgress((prev) => ({ ...prev, [file.name]: 'uploading' }));
       try {
-        const backendBase = process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000';
         const formData = new FormData();
         formData.append('file', file);
 
-        const res = await fetch(`${backendBase}/api/admin/upload/pdf`, {
+        const res = await fetch('/api/admin/upload/pdf', {
           method: 'POST',
           body: formData,
           credentials: 'include',
@@ -1246,9 +1245,7 @@ export function DriveExplorer({
                     <input
                       ref={folderInputRef}
                       type="file"
-                      // @ts-expect-error - webkitdirectory is standard in HTML5 directory picker
                       webkitdirectory=""
-                      directory=""
                       onChange={handleFolderSelect}
                       className="hidden"
                     />

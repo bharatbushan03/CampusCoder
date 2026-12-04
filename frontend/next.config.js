@@ -55,9 +55,9 @@ const nextConfig = {
   },
   experimental: {
     agentUpgrade: 'security',
-    proxyClientMaxBodySize: '15mb',
+    proxyClientMaxBodySize: '120mb',
     serverActions: {
-      bodySizeLimit: '15mb',
+      bodySizeLimit: '25mb',
     },
   },
   async headers() {

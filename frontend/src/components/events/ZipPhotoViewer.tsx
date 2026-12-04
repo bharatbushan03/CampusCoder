@@ -34,10 +34,7 @@ export function ZipPhotoViewer({
     const extractZip = async () => {
       setLoadingZip(true);
       try {
-        const zipFetchUrl = photosZipUrl.startsWith('/')
-          ? `${process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000'}${photosZipUrl}`
-          : photosZipUrl;
-        const res = await fetch(zipFetchUrl);
+        const res = await fetch(photosZipUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const blob = await res.blob();

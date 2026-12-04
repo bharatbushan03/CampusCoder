@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { CertificateManagementPanel } from '@/components/admin/CertificateManagementPanel';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -222,6 +223,8 @@ export default function SingleEventRegistrationsPage({ params }: PageProps) {
           <span>Local Demo Mode: Running on mock data.</span>
         </div>
       )}
+
+      <CertificateManagementPanel kind="event" id={id} />
 
       {/* Metrics Panel */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

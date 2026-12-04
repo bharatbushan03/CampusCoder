@@ -3,7 +3,7 @@ import { Router, type Response, type Request } from 'express';
 import { z } from 'zod';
 import { requireAuth, type AuthedRequest } from '../middleware/auth';
 import { createAdminClient } from '../utils/supabase/admin';
-import { ADMIN_EMAIL, sendAppEmail } from '../lib/email';
+import { getAdminEmail, sendAppEmail } from '../lib/email';
 import { ProjectSubmissionNotificationEmail } from '../components/emails/ProjectSubmissionNotification';
 import { ProjectSubmissionReceiptEmail } from '../components/emails/ProjectSubmissionReceipt';
 import { appCache, cacheRoute } from '../lib/cache';
@@ -195,13 +195,14 @@ router.post('/submit', requireAuth, async (req: AuthedRequest, res: Response) =>
   }
 
   // 2. Queue email notifications non-blockingly via background worker
-  if (ADMIN_EMAIL) {
+  const adminEmail = getAdminEmail();
+  if (adminEmail) {
     backgroundQueue.add(
       `showcase_admin_${title}`,
       { studentName, studentEmail, college, branch, year, title, tagline, description, techStack, githubUrl, liveUrl, demoVideoUrl, submittedAt },
       async (data) => {
         await sendAppEmail({
-          to: ADMIN_EMAIL,
+          to: adminEmail,
           subject: `🚀 New Project Submission: ${data.title} by ${data.studentName}`,
           react: (
             <ProjectSubmissionNotificationEmail

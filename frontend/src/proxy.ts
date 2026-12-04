@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 const SESSION_COOKIE = 'cc_access';
+const REFRESH_COOKIE = 'cc_refresh';
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password', '/reset-password'];
 
 function isAuthRoute(pathname: string) {
@@ -16,7 +17,8 @@ export function proxy(request: NextRequest) {
   }
 
   const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
-  if (sessionCookie) {
+  const refreshCookie = request.cookies.get(REFRESH_COOKIE)?.value;
+  if (sessionCookie || refreshCookie) {
     return NextResponse.next();
   }
 

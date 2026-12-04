@@ -9,7 +9,6 @@ import { createAdminClient } from '../utils/supabase/admin';
 import { clearSessionCookies } from '../lib/session';
 import { isAllowedImageBuffer } from '../lib/uploadSecurity';
 import { recordSecurityEvent, securityAudit } from '../lib/security/auditLog';
-import { isAzureStorageConfigured, uploadToAzureBlob } from '../lib/azureStorage';
 import { ensureCollegeExists } from '../lib/collegesHelper';
 
 const router = Router();
@@ -31,7 +30,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
   const supabase = createUserClient(getUserAccessToken(req) || '');
   const admin = createAdminClient();
-  const [profileResult, registrationsResult, hackathonMemberships] = await Promise.all([
+  const [profileResult, registrationsResult, hackathonMemberships, certificateResult] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', req.user.id).single(),
     supabase
       .from('registrations')
@@ -40,12 +39,66 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       .order('registered_at', { ascending: false }),
     admin
       .from('hackathon_team_members')
-      .select('id, role, team_id, hackathon_id, hackathon_teams(id, name, team_size, status, hackathons(id, title, slug, starts_at, ends_at, status, college))')
+      .select('id, role, attendance_status, team_id, hackathon_id, hackathon_teams(id, name, team_size, status, hackathons(id, title, slug, starts_at, ends_at, status, college))')
       .eq('user_id', req.user.id),
+    admin
+      .from('participant_certificates')
+      .select('id, event_id, hackathon_id, recipient_name, storage_path, created_at')
+      .eq('recipient_email', (req.user.email || '').trim().toLowerCase())
+      .order('created_at', { ascending: false }),
   ]);
 
   if (profileResult.error) {
     return res.status(500).json({ ok: false, error: 'Failed to load profile' });
+  }
+  if (certificateResult.error) {
+    console.error('[Me] Failed to load participant certificates:', certificateResult.error.message);
+    return res.status(500).json({ ok: false, error: 'Failed to load certificates' });
+  }
+
+  const certificates = certificateResult.data || [];
+  const eventIds = Array.from(new Set(certificates.map((certificate) => certificate.event_id).filter(Boolean))) as string[];
+  const hackathonIds = Array.from(new Set(certificates.map((certificate) => certificate.hackathon_id).filter(Boolean))) as string[];
+  const [eventsResult, hackathonsResult] = await Promise.all([
+    eventIds.length
+      ? admin.from('events').select('id, title, slug').in('id', eventIds)
+      : Promise.resolve({ data: [], error: null }),
+    hackathonIds.length
+      ? admin.from('hackathons').select('id, title, slug').in('id', hackathonIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (eventsResult.error || hackathonsResult.error) {
+    console.error('[Me] Failed to load certificate event details:', eventsResult.error || hackathonsResult.error);
+    return res.status(500).json({ ok: false, error: 'Failed to load certificate event details' });
+  }
+
+  const eventsById = new Map((eventsResult.data || []).map((event) => [event.id, event]));
+  const hackathonsById = new Map((hackathonsResult.data || []).map((hackathon) => [hackathon.id, hackathon]));
+  const certificateRows = await Promise.all(certificates.map(async (certificate) => {
+    const { data, error } = await admin.storage
+      .from('participant-certificates')
+      .createSignedUrl(certificate.storage_path, 60 * 60, {
+        download: `${(certificate.recipient_name || 'certificate').replace(/[^a-z0-9_-]+/gi, '_')}-certificate.svg`,
+      });
+    if (error || !data?.signedUrl) {
+      console.error('[Me] Failed to create certificate download URL:', error?.message);
+      throw new Error('Failed to create a certificate download link.');
+    }
+
+    return {
+      id: certificate.id,
+      recipient_name: certificate.recipient_name,
+      created_at: certificate.created_at,
+      download_url: data.signedUrl,
+      event: certificate.event_id ? eventsById.get(certificate.event_id) || null : null,
+      hackathon: certificate.hackathon_id ? hackathonsById.get(certificate.hackathon_id) || null : null,
+    };
+  })).catch((error) => {
+    console.error('[Me] Certificate download URL error:', error);
+    return null;
+  });
+  if (!certificateRows) {
+    return res.status(500).json({ ok: false, error: 'Failed to create certificate download links' });
   }
 
   return res.json({
@@ -53,6 +106,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     profile: profileResult.data,
     registrations: registrationsResult.error ? [] : registrationsResult.data,
     hackathon_teams: hackathonMemberships.error ? [] : hackathonMemberships.data || [],
+    certificates: certificateRows,
   });
 });
 
@@ -211,57 +265,49 @@ router.post('/avatar', avatarUpload.single('file'), async (req: Request, res: Re
 
   const ext = avatarExt(mimetype, originalname);
   const userId = authedReq.user.id;
-  const fileName = `avatars/${userId}-${Date.now()}.${ext}`;
-
+  const bucketName = 'avatars';
+  const fileName = `${userId}/${Date.now()}.${ext}`;
   let avatarUrl = '';
 
-  // 1. Try Azure Blob Storage if configured
-  if (isAzureStorageConfigured()) {
-    try {
-      const azUrl = await uploadToAzureBlob('avatars', fileName, buffer, mimetype);
-      if (azUrl) avatarUrl = azUrl;
-    } catch (azErr: any) {
-      console.warn('[Avatar] Azure upload failed, falling back to Supabase:', azErr.message);
-    }
-  }
-
-  // 2. Supabase Storage fallback
-  if (!avatarUrl) {
-    try {
-      const supabaseAdmin = createAdminClient();
-      const { error } = await supabaseAdmin.storage
-        .from('banners')
-        .upload(fileName, buffer, {
-          cacheControl: '3600',
-          upsert: true,
-          contentType: mimetype,
-        });
-
-      if (error) {
-        return res.status(500).json({ ok: false, error: error.message });
-      }
-
-      const { data } = supabaseAdmin.storage.from('banners').getPublicUrl(fileName);
-      avatarUrl = data.publicUrl;
-    } catch (err: any) {
-      return res.status(500).json({ ok: false, error: err.message || 'Avatar upload failed' });
-    }
-  }
-
-  // 3. Update profiles table with the avatar URL
   try {
     const supabaseAdmin = createAdminClient();
-    const { error: updateErr } = await (supabaseAdmin
-      .from('profiles') as any)
+    const { error: uploadError } = await supabaseAdmin.storage
+      .from(bucketName)
+      .upload(fileName, buffer, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: mimetype,
+      });
+
+    if (uploadError) {
+      console.error('[Avatar] Supabase Storage upload failed:', uploadError.message);
+      return res.status(500).json({ ok: false, error: 'Could not upload profile picture to Supabase Storage.' });
+    }
+
+    const { data } = supabaseAdmin.storage.from(bucketName).getPublicUrl(fileName);
+    avatarUrl = data.publicUrl;
+    const { error: updateError } = await supabaseAdmin
+      .from('profiles')
       .update({ avatar_url: avatarUrl })
       .eq('id', userId);
 
-    if (updateErr) {
-      // If avatar_url column doesn't exist yet, still return the URL
-      console.warn('[Avatar] Could not save avatar_url to profile (column may not exist yet):', updateErr.message);
+    if (updateError) {
+      const { error: cleanupError } = await supabaseAdmin.storage.from(bucketName).remove([fileName]);
+      console.error('[Avatar] Could not save avatar URL to profile:', updateError.message);
+      if (cleanupError) {
+        console.warn('[Avatar] Could not remove uploaded file after profile update failed:', cleanupError.message);
+      }
+      return res.status(500).json({
+        ok: false,
+        error: 'Could not save your profile picture. Ensure the latest Supabase migrations are applied and try again.',
+      });
     }
-  } catch (dbErr: any) {
-    console.warn('[Avatar] DB update warning:', dbErr.message);
+  } catch (err) {
+    console.error('[Avatar] Supabase Storage operation failed:', err);
+    return res.status(500).json({
+      ok: false,
+      error: 'Could not save your profile picture to Supabase Storage.',
+    });
   }
 
   await recordSecurityEvent(authedReq, userId, 'avatar_update');
@@ -269,7 +315,7 @@ router.post('/avatar', avatarUpload.single('file'), async (req: Request, res: Re
   return res.json({
     ok: true,
     url: avatarUrl,
-    provider: isAzureStorageConfigured() ? 'azure' : 'supabase',
+    provider: 'supabase',
   });
 });
 

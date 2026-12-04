@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -30,6 +32,7 @@ import {
   RotateCw,
   Radio,
   FileSpreadsheet,
+  Upload,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { CampusCoderLoader } from '@/components/ui/CampusCoderLoader';
@@ -155,6 +158,7 @@ function AdminCampusesPageContent() {
   const [campusModalError, setCampusModalError] = useState('');
 
   const [showClubModal, setShowClubModal] = useState(false);
+  const [clubModalMounted, setClubModalMounted] = useState(false);
   const [editingClub, setEditingClub] = useState<ClubItem | null>(null);
   const [clubFormData, setClubFormData] = useState({
     name: '',
@@ -162,10 +166,22 @@ function AdminCampusesPageContent() {
     description: '',
     category: 'Technical',
     college: '',
+    banner_url: '',
     is_active: true,
   });
+  const [clubBannerFile, setClubBannerFile] = useState<File | null>(null);
+  const [clubBannerPreview, setClubBannerPreview] = useState('');
   const [clubSubmitting, setClubSubmitting] = useState(false);
   const [clubFormError, setClubFormError] = useState('');
+
+  useEffect(() => {
+    if (!clubBannerPreview.startsWith('blob:')) return;
+    return () => URL.revokeObjectURL(clubBannerPreview);
+  }, [clubBannerPreview]);
+
+  useEffect(() => {
+    setClubModalMounted(true);
+  }, []);
 
   const [appointModalClub, setAppointModalClub] = useState<ClubItem | null>(null);
   const [candidates, setCandidates] = useState<
@@ -510,8 +526,11 @@ function AdminCampusesPageContent() {
       description: '',
       category: 'Technical',
       college: campusName,
+      banner_url: '',
       is_active: true,
     });
+    setClubBannerFile(null);
+    setClubBannerPreview('');
     setClubFormError('');
     setShowClubModal(true);
   };
@@ -524,10 +543,32 @@ function AdminCampusesPageContent() {
       description: club.description || '',
       category: club.category || 'Technical',
       college: club.college || selectedCampus || 'MIET',
+      banner_url: club.banner_url || '',
       is_active: club.is_active,
     });
+    setClubBannerFile(null);
+    setClubBannerPreview(club.banner_url || '');
     setClubFormError('');
     setShowClubModal(true);
+  };
+
+  const handleClubBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type.toLowerCase())) {
+      setClubFormError('Choose a PNG, JPG, or WEBP image for the community banner.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setClubFormError('Community banners must be 5MB or smaller.');
+      return;
+    }
+
+    setClubFormError('');
+    setClubBannerFile(file);
+    setClubBannerPreview(URL.createObjectURL(file));
   };
 
   const handleClubFormSubmit = async (e: React.FormEvent) => {
@@ -540,30 +581,48 @@ function AdminCampusesPageContent() {
     setClubFormError('');
 
     try {
+      let payload = { ...clubFormData };
+      if (clubBannerFile) {
+        const formData = new FormData();
+        formData.append('file', clubBannerFile);
+        const response = await fetch('/api/admin/upload/community-banner', {
+          method: 'POST',
+          body: formData,
+          credentials: 'include',
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || typeof result?.url !== 'string') {
+          throw new Error(result?.error || `Banner upload failed (${response.status}).`);
+        }
+        payload = { ...payload, banner_url: result.url };
+      }
+
       if (editingClub) {
         await api(`/clubs/admin/${editingClub.id}`, {
           method: 'PUT',
-          body: JSON.stringify(clubFormData),
+          body: JSON.stringify(payload),
         });
         setActionFeedback({
           type: 'success',
-          text: `Community "${clubFormData.name}" updated successfully!`,
+          text: `Community "${payload.name}" updated successfully!`,
         });
       } else {
         await api('/clubs/admin', {
           method: 'POST',
-          body: JSON.stringify(clubFormData),
+          body: JSON.stringify(payload),
         });
         setActionFeedback({
           type: 'success',
-          text: `Community "${clubFormData.name}" created for ${clubFormData.college}!`,
+          text: `Community "${payload.name}" created for ${payload.college}!`,
         });
       }
       setTimeout(() => setActionFeedback(null), 4000);
       setShowClubModal(false);
+      setClubBannerFile(null);
+      setClubBannerPreview('');
       await loadData();
       if (selectedClub && editingClub && selectedClub.id === editingClub.id) {
-        loadCommunityConsole({ ...selectedClub, ...clubFormData });
+        loadCommunityConsole({ ...selectedClub, ...payload });
       }
     } catch (err: any) {
       setClubFormError(err.message || 'Failed to save club');
@@ -2119,10 +2178,11 @@ function AdminCampusesPageContent() {
       {/* ========================================================================= */}
       {/* MODAL: CREATE / EDIT CLUB                                                 */}
       {/* ========================================================================= */}
-      {showClubModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+      {showClubModal && clubModalMounted && createPortal(
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 backdrop-blur-sm">
+          <div className="flex min-h-full items-center justify-center p-4">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-y-auto overscroll-contain rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-6 py-4">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Shield className="size-5 text-emerald-400" />
                 {editingClub ? 'Edit Club' : `Add Club to ${clubFormData.college || selectedCampus}`}
@@ -2136,7 +2196,8 @@ function AdminCampusesPageContent() {
               </button>
             </div>
 
-            <form onSubmit={handleClubFormSubmit} className="mt-5 space-y-4">
+            <form onSubmit={handleClubFormSubmit} className="flex flex-col">
+              <div className="space-y-4 px-6 py-5">
               {clubFormError && (
                 <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-400 text-xs rounded-xl">
                   {clubFormError}
@@ -2237,6 +2298,58 @@ function AdminCampusesPageContent() {
                 />
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-xs font-mono text-slate-400">
+                  Community Banner / Poster
+                </label>
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-4 transition-colors hover:border-emerald-500/50">
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-label="Upload community banner or poster"
+                    onChange={handleClubBannerChange}
+                    disabled={clubSubmitting}
+                    className="sr-only"
+                  />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-slate-900">
+                    <Upload className="size-4 text-emerald-400" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium text-white">Choose an image</span>
+                    <span className="mt-1 block text-xs text-slate-500">PNG, JPG, or WEBP · maximum 5MB</span>
+                  </span>
+                </label>
+                {clubBannerPreview && (
+                  <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                    <div className="relative h-40">
+                      <Image
+                        src={clubBannerPreview}
+                        alt="Community banner preview"
+                        fill
+                        unoptimized
+                        className="object-cover"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClubBannerFile(null);
+                        setClubBannerPreview('');
+                        setClubFormData((prev) => ({ ...prev, banner_url: '' }));
+                      }}
+                      disabled={clubSubmitting}
+                      className="absolute right-2 top-2 rounded-full border border-slate-700 bg-slate-950/90 p-1.5 text-slate-300 transition-colors hover:text-red-400 disabled:opacity-50"
+                      aria-label="Remove community banner"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                )}
+                <p className="text-[11px] leading-relaxed text-slate-500">
+                  This banner appears on the public Communities page and is stored in Supabase.
+                </p>
+              </div>
+
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -2252,7 +2365,8 @@ function AdminCampusesPageContent() {
                 </label>
               </div>
 
-              <div className="pt-2 flex items-center justify-between gap-3">
+              </div>
+              <div className="sticky bottom-0 z-10 flex shrink-0 items-center justify-between gap-3 border-t border-slate-800 bg-slate-900 px-6 py-4">
                 {editingClub ? (
                   <Button
                     type="button"
@@ -2290,7 +2404,9 @@ function AdminCampusesPageContent() {
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* ========================================================================= */}

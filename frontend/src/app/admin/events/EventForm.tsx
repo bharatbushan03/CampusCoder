@@ -62,9 +62,11 @@ function HelpText({ text }: { text: string }) {
   );
 }
 
+const EMPTY_SPEAKERS: Speaker[] = [];
+
 export default function EventForm({
   initialData,
-  initialSpeakers = [],
+  initialSpeakers = EMPTY_SPEAKERS,
   onSubmit,
   isSubmitting,
   submitButtonText
@@ -121,12 +123,6 @@ export default function EventForm({
   }, []);
 
   const [speakers, setSpeakers] = useState<Speaker[]>(initialSpeakers);
-
-  React.useEffect(() => {
-    if (initialSpeakers && Array.isArray(initialSpeakers)) {
-      setSpeakers(initialSpeakers);
-    }
-  }, [initialSpeakers]);
 
   const [newSpeakerName, setNewSpeakerName] = useState('');
   const [newSpeakerRole, setNewSpeakerRole] = useState('');
@@ -255,8 +251,7 @@ export default function EventForm({
       const formData = new FormData();
       formData.append('file', file);
 
-      const backendBase = process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000';
-      const res = await fetch(`${backendBase}/api/admin/upload/banner`, {
+      const res = await fetch('/api/admin/upload/banner', {
         method: 'POST',
         body: formData,
         credentials: 'include',
@@ -360,8 +355,7 @@ export default function EventForm({
         formData.append('files', processedFiles[i]);
       }
 
-      const backendBase = process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000';
-      const res = await fetch(`${backendBase}/api/admin/upload/photos`, {
+      const res = await fetch('/api/admin/upload/photos', {
         method: 'POST',
         body: formData,
         credentials: 'include',
@@ -389,8 +383,7 @@ export default function EventForm({
     try {
       const formData = new FormData();
       Array.from(files).forEach((file) => formData.append('files', file));
-      const backendBase = process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000';
-      const res = await fetch(`${backendBase}/api/admin/upload/videos`, { method: 'POST', body: formData, credentials: 'include' });
+      const res = await fetch('/api/admin/upload/videos', { method: 'POST', body: formData, credentials: 'include' });
       const data = await res.json();
       if (!res.ok || !data.ok || !Array.isArray(data.urls)) throw new Error(data.error || 'Failed to upload videos');
       setVideos((current) => [...current, ...data.urls]);
@@ -444,11 +437,10 @@ export default function EventForm({
       }
 
       // 2. Upload ZIP file to backend — it will extract and store each file individually
-      const backendBase = process.env.NEXT_PUBLIC_SITE_URL ? '' : 'http://localhost:4000';
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await fetch(`${backendBase}/api/admin/upload/zip`, {
+      const res = await fetch('/api/admin/upload/zip', {
         method: 'POST',
         body: formData,
         credentials: 'include',

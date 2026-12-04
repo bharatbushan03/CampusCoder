@@ -4,7 +4,7 @@ import { createAnonClient, getOptionalSession, type AuthedRequest } from '../mid
 import { createAdminClient } from '../utils/supabase/admin';
 import { registrationSchema } from '../lib/validation';
 import { sendRegistrationEmails } from '../lib/registrationEmails';
-import { cacheRoute } from '../lib/cache';
+import { cacheRoute, appCache } from '../lib/cache';
 import { registrationRateLimiter } from '../middleware/rateLimit';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
 
@@ -418,6 +418,7 @@ router.post('/registrations', registrationRateLimiter, async (req: Request, res:
     console.error('Non-critical: Background email dispatch notification:', emailErr);
   }
 
+  appCache.invalidateTags(['events', 'admin_analytics']).catch(() => {});
   return res.json({ ok: true, success: true });
 });
 
