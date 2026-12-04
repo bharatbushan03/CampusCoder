@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole, type AuthedRequest } from '../middleware/auth';
 import { createAdminClient } from '../utils/supabase/admin';
-import { sendAppEmail, ADMIN_EMAIL } from '../lib/email';
+import { sendAppEmail, getAdminEmail } from '../lib/email';
 import { MeetingLinkEmail } from '../components/emails/MeetingLinkAnnouncement';
 import { BroadcastEmail } from '../components/emails/BroadcastEmail';
 import { formatEventDate, formatEventTime } from '../lib/eventSchedule';
@@ -39,13 +39,15 @@ async function getOrganizerEmails(supabase: any, college?: string | null): Promi
     });
 
     const list = matched.map((p: any) => p.email.trim().toLowerCase());
-    if (ADMIN_EMAIL && ADMIN_EMAIL.includes('@')) {
-      list.push(ADMIN_EMAIL.trim().toLowerCase());
+    const adminEmail = getAdminEmail();
+    if (adminEmail && adminEmail.includes('@')) {
+      list.push(adminEmail.trim().toLowerCase());
     }
     return Array.from(new Set(list));
   } catch (err) {
     console.warn('[Emails] Failed to query organizer emails:', err);
-    return ADMIN_EMAIL ? [ADMIN_EMAIL.trim().toLowerCase()] : [];
+    const adminEmail = getAdminEmail();
+    return adminEmail ? [adminEmail.trim().toLowerCase()] : [];
   }
 }
 

@@ -6,10 +6,11 @@ CampusCoder features an automated transactional email dispatch engine that deliv
 
 ## 📧 Supported Email Providers
 
-The backend uses a dual-provider architecture defined in `backend/src/lib/email.ts`:
+The backend uses a switchable dev/production email pipeline defined in `backend/src/lib/email.ts` (`EMAIL_MODE` in `backend/.env`):
 
-1. **Resend (Primary)**: High deliverability and real-time dashboard analytics.
-2. **Azure Communication Services (Failover)**: Enterprise-grade secondary email service.
+1. **Docker Mailpit (`EMAIL_MODE=docker`, Testing/Dev)**: Captures all OTP, registration, reset, and broadcast emails locally in Docker without sending live emails or hitting Resend limits. Start with `docker compose -f docker-compose.dev.yml up -d` (or `npm run email:docker:up`) and open the web inbox at `http://localhost:8025`.
+2. **Resend API (`EMAIL_MODE=resend`, Production)**: Primary production email delivery with high deliverability and real-time analytics.
+3. **Azure Communication Services (Failover)**: Secondary fallback in production mode if Resend is unconfigured.
 
 ---
 

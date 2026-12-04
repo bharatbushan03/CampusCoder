@@ -1,7 +1,7 @@
 import React from 'react';
 import { AdminNotificationEmail } from '../components/emails/AdminNotification';
 import { RegistrationConfirmationEmail } from '../components/emails/RegistrationConfirmation';
-import { ADMIN_EMAIL, sendAppEmail } from '../lib/email';
+import { getAdminEmail, sendAppEmail } from '../lib/email';
 import { getErrorMessage } from '../lib/errors';
 import type { Database } from '../types/database.types';
 import { createAnonClient } from '../middleware/auth';
@@ -163,13 +163,14 @@ export async function sendRegistrationEmails(
     );
 
     // Queue admin notification email in background worker
-    if (ADMIN_EMAIL) {
+    const adminEmail = getAdminEmail();
+    if (adminEmail) {
       backgroundQueue.add(
         `reg_admin_${registrationData.email}_${Date.now()}`,
-        { registrationData, eventData },
-        async ({ registrationData: reg, eventData: ev }) => {
+        { registrationData, eventData, adminEmail },
+        async ({ registrationData: reg, eventData: ev, adminEmail: toAdmin }) => {
           await sendAppEmail({
-            to: ADMIN_EMAIL,
+            to: toAdmin,
             subject: `New Registration: ${ev.title} - ${reg.full_name}`,
             react: (
               <AdminNotificationEmail
