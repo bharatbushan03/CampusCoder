@@ -7,9 +7,14 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "lint": "eslint",
+    "lint": "eslint --ignore-pattern dist/**",
     "type-check": "tsc --noEmit",
-    "test:security": "tsx tests/security-audit.test.ts"
+    "test:unit": "tsx --test tests/certificate-generator.test.ts tests/hackathon-ats.test.ts tests/local-pg-adapter.test.ts",
+    "test:security": "tsx tests/security-audit.test.ts",
+    "db:migrate:local": "tsx src/scripts/migrate-local.ts",
+    "db:sync:local": "tsx src/scripts/sync-supabase-to-local.ts",
+    "db:set-password": "tsx src/scripts/manage-local-user.ts set-password",
+    "db:promote-admin": "tsx src/scripts/manage-local-user.ts set-role"
   },
   "dependencies": {
     "@azure/communication-email": "^1.1.0",
