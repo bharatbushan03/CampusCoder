@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getAllColleges, ensureCollegeExists, removeCollegeFromMemory, DEFAULT_COLLEGE } from '../lib/collegesHelper';
 import { autoSetupHackerRankCrewForCollege, getAllClubs, removeClubsByCollegeFromMemory, removeClubFromMemory } from '../lib/clubsHelper';
-import { requireAuth, requireRole, type AuthedRequest } from '../middleware/auth';
+import { createAnonClient, requireAuth, requireRole, type AuthedRequest } from '../middleware/auth';
 import { createAdminClient } from '../utils/supabase/admin';
 import { appCache } from '../lib/cache';
 
@@ -21,6 +21,21 @@ router.get('/', async (_req: Request, res: Response) => {
     console.error('Error fetching colleges:', err);
     return res.json({ ok: true, colleges: [DEFAULT_COLLEGE] });
   }
+});
+
+router.get('/event-count', async (_req: Request, res: Response) => {
+  const supabase = createAnonClient();
+  const { count, error } = await supabase
+    .from('events')
+    .select('id', { count: 'exact', head: true })
+    .in('status', ['published', 'completed']);
+
+  if (error) {
+    console.error('Error fetching public event count:', error);
+    return res.status(500).json({ ok: false, error: 'Failed to load event count' });
+  }
+
+  return res.json({ ok: true, eventCount: count ?? 0 });
 });
 
 // GET /api/colleges/overview - Admin view of all campuses with metrics and clubs

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole, getOptionalSession, type AuthedRequest } from '../middleware/auth';
 import { createAdminClient } from '../utils/supabase/admin';
-import { getAllClubs, getClubByIdOrSlug, removeClubFromMemory } from '../lib/clubsHelper';
+import { getAllClubs, getClubByIdOrSlug, removeClubFromMemory, upsertClubInMemory } from '../lib/clubsHelper';
 import { appCache, cacheRoute } from '../lib/cache';
 import { DEFAULT_COLLEGE } from '../lib/collegesHelper';
 
@@ -259,7 +259,13 @@ router.delete('/admin/:clubId/organizers/:organizerId', requireAuth, requireRole
       return res.status(500).json({ ok: false, error: 'Failed to remove organizer' });
     }
 
-    appCache.invalidateTags(['auth_sessions']);
+    try {
+      await supabase.auth.admin.updateUserById(organizerId, {
+        user_metadata: { role: 'student', club_id: null },
+      });
+    } catch {}
+
+    await appCache.invalidateTags(['auth_sessions']);
     return res.json({ ok: true, student: updated });
   } catch (_err: any) {
     return res.status(500).json({ ok: false, error: 'Internal server error' });
@@ -291,14 +297,20 @@ router.get('/:idOrSlug/details', async (req: Request, res: Response) => {
     const isGlobalAdmin = profile?.role === 'admin';
     const isOrganizer = profile?.role === 'organizer';
     const canViewOrganizers = isGlobalAdmin || isOrganizer;
+    const canViewDrafts = isGlobalAdmin || (isOrganizer && profile?.club_id === club.id);
     const supabase = createAdminClient();
 
-    // Fetch events of this club
-    const { data: events } = await supabase
+    // Fetch events of this club (hide drafts from public viewers)
+    let eventsQuery = supabase
       .from('events')
       .select('id, title, slug, event_type, mode, date, start_time, end_time, status')
-      .eq('club_id', club.id)
-      .order('date', { ascending: false });
+      .eq('club_id', club.id);
+
+    if (!canViewDrafts) {
+      eventsQuery = eventsQuery.in('status', ['published', 'completed', 'cancelled']);
+    }
+
+    const { data: events } = await eventsQuery.order('date', { ascending: false });
 
     // Fetch organizer count
     const { count: organizerCount } = await supabase
@@ -363,6 +375,7 @@ router.post('/admin', requireAuth, requireRole('admin'), async (req: AuthedReque
       return res.status(500).json({ ok: false, error: error.message });
     }
 
+    if (data) upsertClubInMemory(data as any);
     await appCache.invalidateTags(['clubs']);
     return res.json({ ok: true, club: data });
   } catch (err: any) {
@@ -397,6 +410,7 @@ router.put('/admin/:id', requireAuth, requireRole('admin', 'organizer'), async (
       return res.status(500).json({ ok: false, error: error.message });
     }
 
+    if (data) upsertClubInMemory(data as any);
     await appCache.invalidateTags(['clubs']);
     return res.json({ ok: true, club: data });
   } catch (err: any) {

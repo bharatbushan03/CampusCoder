@@ -11,6 +11,21 @@ const DEFAULT_COLLEGE = 'MIET';
 const inMemoryClubs: Club[] = [];
 const deletedClubIds = new Set<string>();
 
+export function upsertClubInMemory(club: Club): void {
+  if (!club?.id) return;
+  const idLower = club.id.trim();
+  const slugLower = (club.slug || '').trim().toLowerCase();
+  deletedClubIds.delete(idLower);
+  if (slugLower) deletedClubIds.delete(slugLower);
+
+  const idx = inMemoryClubs.findIndex((c) => c.id === club.id || c.slug.toLowerCase() === slugLower);
+  if (idx >= 0) {
+    inMemoryClubs[idx] = club;
+  } else {
+    inMemoryClubs.push(club);
+  }
+}
+
 export function removeClubFromMemory(idOrSlug: string): void {
   if (!idOrSlug) return;
   const trimmed = idOrSlug.trim();
@@ -47,20 +62,14 @@ export function generateHackerRankCrewSlug(collegeName: string): string {
 export async function getAllClubs(): Promise<Club[]> {
   const clubsMap = new Map<string, Club>();
 
-  // 1. Add default static clubs first
-  DEFAULT_CLUBS.forEach((c) => {
-    if (!deletedClubIds.has(c.id) && !deletedClubIds.has(c.slug.toLowerCase())) {
-      clubsMap.set(c.id, c);
-    }
-  });
-
-  // 2. Add in-memory dynamic clubs
+  // 1. Add in-memory dynamic clubs first
   inMemoryClubs.forEach((c) => {
     if (!deletedClubIds.has(c.id) && !deletedClubIds.has(c.slug.toLowerCase())) {
       clubsMap.set(c.id, c);
     }
   });
 
+  let dbLoaded = false;
   try {
     const supabase = createAdminClient();
     const { data, error } = await supabase
@@ -68,7 +77,8 @@ export async function getAllClubs(): Promise<Club[]> {
       .select('*')
       .order('name', { ascending: true });
 
-    if (!error && data && data.length > 0) {
+    if (!error && Array.isArray(data)) {
+      dbLoaded = true;
       data.forEach((c: any) => {
         if (!deletedClubIds.has(c.id) && !deletedClubIds.has((c.slug || '').toLowerCase())) {
           clubsMap.set(c.id, c as Club);
@@ -77,6 +87,15 @@ export async function getAllClubs(): Promise<Club[]> {
     }
   } catch (err) {
     console.warn('[ClubsHelper] Supabase getAllClubs notice:', err);
+  }
+
+  // Only fall back to static DEFAULT_CLUBS when the database cannot be reached
+  if (!dbLoaded && clubsMap.size === 0) {
+    DEFAULT_CLUBS.forEach((c) => {
+      if (!deletedClubIds.has(c.id) && !deletedClubIds.has(c.slug.toLowerCase())) {
+        clubsMap.set(c.id, c);
+      }
+    });
   }
 
   return Array.from(clubsMap.values()).filter(
@@ -151,7 +170,12 @@ export async function getClubByIdOrSlug(idOrSlug: string): Promise<Club | null> 
 }
 
 export function getDefaultClub(): Club | null {
-  return inMemoryClubs[0] || null;
+  if (inMemoryClubs[0]) return inMemoryClubs[0];
+  return (
+    DEFAULT_CLUBS.find(
+      (c) => !deletedClubIds.has(c.id) && !deletedClubIds.has(c.slug.toLowerCase())
+    ) || null
+  );
 }
 
 /**
