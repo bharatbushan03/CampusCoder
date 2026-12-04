@@ -3,8 +3,8 @@ import multer from 'multer';
 import path from 'path';
 import convert from 'heic-convert';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { createAdminClient } from '../utils/supabase/admin';
 import { isAzureStorageConfigured, uploadToAzureBlob } from '../lib/azureStorage';
+import { uploadToSupabaseBucket } from '../lib/storageUpload';
 import { validateMagicBytes, generateSecureFilename } from '../lib/uploadSecurity';
 
 const router = Router();
@@ -100,25 +100,64 @@ router.post('/banner', upload.single('file'), async (req: Request, res: Response
     }
   }
 
-  // 2. Supabase Storage fallback
+  // 2. Supabase / Local Storage fallback
   try {
-    const supabase = createAdminClient();
-    const { error } = await supabase.storage
-      .from('banners')
-      .upload(fileName, processed.buffer, {
-        cacheControl: '3600',
-        upsert: false,
-        contentType: processed.mimetype,
-      });
-
-    if (error) {
-      return res.status(500).json({ ok: false, error: error.message });
+    const { publicUrl, error } = await uploadToSupabaseBucket('banners', fileName, processed.buffer, processed.mimetype);
+    if (error || !publicUrl) {
+      return res.status(500).json({ ok: false, error: error || 'Upload failed' });
     }
-
-    const { data } = supabase.storage.from('banners').getPublicUrl(fileName);
-    return res.json({ ok: true, url: data.publicUrl, provider: 'supabase' });
+    return res.json({ ok: true, url: publicUrl, provider: 'supabase' });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err.message || 'Upload failed' });
+  }
+});
+
+const communityBannerUpload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (['image/png', 'image/jpeg', 'image/webp'].includes(file.mimetype.toLowerCase())) {
+      cb(null, true);
+    } else {
+      cb(new Error('Community banners must be PNG, JPG, or WEBP images.'));
+    }
+  },
+});
+
+router.post('/community-banner', requireRole('admin'), communityBannerUpload.single('file'), async (req: Request, res: Response) => {
+  if (!req.file) {
+    return res.status(400).json({ ok: false, error: 'No community banner uploaded.' });
+  }
+
+  const processed = await processImageBuffer(req.file);
+  if (!validateMagicBytes(processed.buffer, 'image')) {
+    return res.status(400).json({ ok: false, error: 'File content does not match an allowed image type.' });
+  }
+
+  const ext = imageExt(processed.mimetype, processed.originalname);
+  const fileName = `clubs/${generateSecureFilename(processed.originalname, ext)}`;
+
+  if (isAzureStorageConfigured()) {
+    try {
+      const azureUrl = await uploadToAzureBlob('community-banners', fileName, processed.buffer, processed.mimetype);
+      if (azureUrl) {
+        return res.json({ ok: true, url: azureUrl, provider: 'azure' });
+      }
+    } catch (azErr: any) {
+      console.warn('[Upload] Azure community banner upload failed, falling back to Supabase:', azErr.message);
+    }
+  }
+
+  try {
+    const { publicUrl, error } = await uploadToSupabaseBucket('community-banners', fileName, processed.buffer, processed.mimetype);
+    if (error || !publicUrl) {
+      console.error('[Upload] Supabase community banner upload failed:', error);
+      return res.status(500).json({ ok: false, error: error || 'Could not upload community banner.' });
+    }
+    return res.json({ ok: true, url: publicUrl, provider: 'supabase' });
+  } catch (error) {
+    console.error('[Upload] Supabase community banner upload failed:', error);
+    return res.status(500).json({ ok: false, error: 'Could not upload community banner.' });
   }
 });
 
@@ -197,26 +236,15 @@ const handleDocumentUpload = async (req: Request, res: Response) => {
     }
   }
 
-  // 2. Supabase Storage fallback
+  // 2. Supabase / Local Storage fallback
   try {
-    const supabase = createAdminClient();
-    const bucketName = 'documents';
-    const { error } = await supabase.storage
-      .from(bucketName)
-      .upload(fileName, req.file.buffer, {
-        cacheControl: '3600',
-        upsert: false,
-        contentType,
-      });
-
-    if (error) {
-      return res.status(500).json({ ok: false, error: error.message });
+    const { publicUrl, error } = await uploadToSupabaseBucket('documents', fileName, req.file.buffer, contentType);
+    if (error || !publicUrl) {
+      return res.status(500).json({ ok: false, error: error || 'Document upload failed' });
     }
-
-    const { data } = supabase.storage.from(bucketName).getPublicUrl(fileName);
     return res.json({
       ok: true,
-      url: data.publicUrl,
+      url: publicUrl,
       fileName: req.file.originalname,
       fileSize: formatBytes(req.file.size),
       contentType,
@@ -281,24 +309,13 @@ router.post('/photo', requireRole('admin', 'organizer'), photoUpload.single('fil
     }
   }
 
-  // 2. Supabase Storage fallback
+  // 2. Supabase / Local Storage fallback
   try {
-    const supabase = createAdminClient();
-    const bucketName = 'banners';
-    const { error } = await supabase.storage
-      .from(bucketName)
-      .upload(fileName, processed.buffer, {
-        cacheControl: '3600',
-        upsert: false,
-        contentType: processed.mimetype,
-      });
-
-    if (error) {
-      return res.status(500).json({ ok: false, error: error.message });
+    const { publicUrl, error } = await uploadToSupabaseBucket('event-photos', fileName, processed.buffer, processed.mimetype);
+    if (error || !publicUrl) {
+      return res.status(500).json({ ok: false, error: error || 'Photo upload failed' });
     }
-
-    const { data } = supabase.storage.from(bucketName).getPublicUrl(fileName);
-    return res.json({ ok: true, url: data.publicUrl, fileName: processed.originalname, provider: 'supabase' });
+    return res.json({ ok: true, url: publicUrl, fileName: processed.originalname, provider: 'supabase' });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err.message || 'Photo upload failed' });
   }
@@ -340,26 +357,24 @@ router.post('/photos', requireRole('admin', 'organizer'), photoUpload.array('fil
     }
   }
 
-  // Supabase Storage fallback
+  // Supabase / Local Storage fallback
   try {
-    const supabase = createAdminClient();
+    let lastError: string | null = null;
     for (const file of files) {
       const ext = imageExt(file.mimetype, file.originalname);
       const cleanName = safeBaseName(file.originalname);
       const fileName = `event-photos/${Date.now()}-${cleanName}.${ext}`;
 
-      const { error } = await supabase.storage
-        .from('banners')
-        .upload(fileName, file.buffer, {
-          cacheControl: '3600',
-          upsert: false,
-          contentType: file.mimetype,
-        });
-
-      if (!error) {
-        const { data } = supabase.storage.from('banners').getPublicUrl(fileName);
-        uploadedUrls.push(data.publicUrl);
+      const { publicUrl, error } = await uploadToSupabaseBucket('event-photos', fileName, file.buffer, file.mimetype);
+      if (publicUrl) {
+        uploadedUrls.push(publicUrl);
+      } else if (error) {
+        lastError = error;
       }
+    }
+
+    if (uploadedUrls.length === 0) {
+      return res.status(500).json({ ok: false, error: lastError || 'Photos batch upload failed' });
     }
 
     return res.json({ ok: true, urls: uploadedUrls, provider: 'supabase' });
@@ -396,24 +411,22 @@ router.post('/videos', requireRole('admin', 'organizer'), videoUpload.array('fil
   }
 
   try {
-    const supabase = createAdminClient();
+    let lastError: string | null = null;
     for (const file of files) {
       const ext = file.mimetype === 'video/quicktime' ? 'mov' : (file.mimetype.split('/')[1] || 'mp4');
       const cleanName = safeBaseName(file.originalname);
       const fileName = `event-videos/${Date.now()}-${cleanName}.${ext}`;
 
-      const { error } = await supabase.storage
-        .from('banners')
-        .upload(fileName, file.buffer, {
-          cacheControl: '3600',
-          upsert: false,
-          contentType: file.mimetype,
-        });
-
-      if (!error) {
-        const { data } = supabase.storage.from('banners').getPublicUrl(fileName);
-        uploadedUrls.push(data.publicUrl);
+      const { publicUrl, error } = await uploadToSupabaseBucket('event-videos', fileName, file.buffer, file.mimetype);
+      if (publicUrl) {
+        uploadedUrls.push(publicUrl);
+      } else if (error) {
+        lastError = error;
       }
+    }
+
+    if (uploadedUrls.length === 0) {
+      return res.status(500).json({ ok: false, error: lastError || 'Videos upload failed' });
     }
 
     return res.json({ ok: true, urls: uploadedUrls, provider: 'supabase' });
@@ -557,15 +570,11 @@ router.post('/zip', requireRole('admin', 'organizer'), zipUpload.single('file'),
         }
       }
 
-      // Supabase fallback
+      // Supabase / Local Storage fallback
       try {
-        const supabase = createAdminClient();
-        const { error } = await supabase.storage.from('banners').upload(blobName, uploadBuffer, {
-          cacheControl: '3600', upsert: false, contentType: uploadMime,
-        });
-        if (!error) {
-          const { data } = supabase.storage.from('banners').getPublicUrl(blobName);
-          photoUrls.push(data.publicUrl);
+        const { publicUrl } = await uploadToSupabaseBucket('event-photos', blobName, uploadBuffer, uploadMime);
+        if (publicUrl) {
+          photoUrls.push(publicUrl);
         } else {
           uploadErrors++;
         }
@@ -588,15 +597,11 @@ router.post('/zip', requireRole('admin', 'organizer'), zipUpload.single('file'),
         }
       }
 
-      // Supabase fallback
+      // Supabase / Local Storage fallback
       try {
-        const supabase = createAdminClient();
-        const { error } = await supabase.storage.from('banners').upload(blobName, file.buffer, {
-          cacheControl: '3600', upsert: false, contentType: videoMime,
-        });
-        if (!error) {
-          const { data } = supabase.storage.from('banners').getPublicUrl(blobName);
-          videoUrls.push(data.publicUrl);
+        const { publicUrl } = await uploadToSupabaseBucket('event-videos', blobName, file.buffer, videoMime);
+        if (publicUrl) {
+          videoUrls.push(publicUrl);
         } else {
           uploadErrors++;
         }
@@ -620,15 +625,17 @@ router.post('/zip', requireRole('admin', 'organizer'), zipUpload.single('file'),
 
   if (!zipUrl) {
     try {
-      const supabase = createAdminClient();
-      const { error } = await supabase.storage.from('banners').upload(zipFileName, req.file.buffer, {
-        cacheControl: '3600', upsert: false, contentType: 'application/zip',
-      });
-      if (!error) {
-        const { data } = supabase.storage.from('banners').getPublicUrl(zipFileName);
-        zipUrl = data.publicUrl;
-      }
+      const { publicUrl } = await uploadToSupabaseBucket('event-zips', zipFileName, req.file.buffer, 'application/zip');
+      if (publicUrl) zipUrl = publicUrl;
     } catch {}
+  }
+
+  if (photoUrls.length === 0 && videoUrls.length === 0 && !zipUrl) {
+    return res.status(500).json({
+      ok: false,
+      error: 'Failed to upload ZIP archive media to storage.',
+      uploadErrors,
+    });
   }
 
   return res.json({

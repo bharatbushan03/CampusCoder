@@ -1,12 +1,21 @@
 import { BlobServiceClient } from '@azure/storage-blob';
+import { hasRealValue, isLocalDatabaseMode } from '../utils/supabase/config';
 
 let blobServiceClient: BlobServiceClient | null = null;
 
+function isAllowedInCurrentMode(): boolean {
+  if (isLocalDatabaseMode() && process.env.LOCAL_USE_AZURE_STORAGE !== '1') {
+    return false;
+  }
+  return true;
+}
+
 function getBlobServiceClient(): BlobServiceClient | null {
+  if (!isAllowedInCurrentMode()) return null;
   if (blobServiceClient) return blobServiceClient;
 
   const connStr = process.env.AZURE_STORAGE_CONNECTION_STRING;
-  if (connStr) {
+  if (connStr && hasRealValue(connStr)) {
     try {
       blobServiceClient = BlobServiceClient.fromConnectionString(connStr);
       return blobServiceClient;
@@ -16,7 +25,7 @@ function getBlobServiceClient(): BlobServiceClient | null {
   }
 
   const sasUrl = process.env.AZURE_STORAGE_SAS_URL;
-  if (sasUrl) {
+  if (sasUrl && hasRealValue(sasUrl)) {
     try {
       blobServiceClient = new BlobServiceClient(sasUrl);
       return blobServiceClient;
@@ -29,7 +38,10 @@ function getBlobServiceClient(): BlobServiceClient | null {
 }
 
 export function isAzureStorageConfigured(): boolean {
-  return Boolean(process.env.AZURE_STORAGE_CONNECTION_STRING || process.env.AZURE_STORAGE_SAS_URL);
+  if (!isAllowedInCurrentMode()) return false;
+  const connStr = process.env.AZURE_STORAGE_CONNECTION_STRING || '';
+  const sasUrl = process.env.AZURE_STORAGE_SAS_URL || '';
+  return hasRealValue(connStr) || hasRealValue(sasUrl);
 }
 
 /**
