@@ -498,6 +498,84 @@ export type Database = {
         };
         Relationships: [];
       };
+      certificate_templates: {
+        Row: {
+          id: string;
+          event_id: string | null;
+          hackathon_id: string | null;
+          storage_path: string;
+          name_x: number;
+          name_y: number;
+          name_font_size_percent: number;
+          name_color: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id?: string | null;
+          hackathon_id?: string | null;
+          storage_path: string;
+          name_x?: number;
+          name_y?: number;
+          name_font_size_percent?: number;
+          name_color?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string | null;
+          hackathon_id?: string | null;
+          storage_path?: string;
+          name_x?: number;
+          name_y?: number;
+          name_font_size_percent?: number;
+          name_color?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      participant_certificates: {
+        Row: {
+          id: string;
+          event_id: string | null;
+          registration_id: string | null;
+          hackathon_id: string | null;
+          team_member_id: string | null;
+          recipient_email: string;
+          recipient_name: string;
+          storage_path: string;
+          email_status: 'queued' | 'sent' | 'failed';
+          email_sent_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id?: string | null;
+          registration_id?: string | null;
+          hackathon_id?: string | null;
+          team_member_id?: string | null;
+          recipient_email: string;
+          recipient_name: string;
+          storage_path: string;
+          email_status?: 'queued' | 'sent' | 'failed';
+          email_sent_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string | null;
+          registration_id?: string | null;
+          hackathon_id?: string | null;
+          team_member_id?: string | null;
+          recipient_email?: string;
+          recipient_name?: string;
+          storage_path?: string;
+          email_status?: 'queued' | 'sent' | 'failed';
+          email_sent_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       community_links: {
         Row: {
           id: string;
@@ -790,6 +868,7 @@ export type Database = {
           full_name: string;
           college: string;
           role: 'leader' | 'member';
+          attendance_status: 'registered' | 'attended' | 'absent';
           joined_at: string;
         };
         Insert: {
@@ -801,6 +880,7 @@ export type Database = {
           full_name: string;
           college: string;
           role?: 'leader' | 'member';
+          attendance_status?: 'registered' | 'attended' | 'absent';
           joined_at?: string;
         };
         Update: {
@@ -812,6 +892,7 @@ export type Database = {
           full_name?: string;
           college?: string;
           role?: 'leader' | 'member';
+          attendance_status?: 'registered' | 'attended' | 'absent';
           joined_at?: string;
         };
         Relationships: [];

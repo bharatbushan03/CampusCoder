@@ -1,10 +1,37 @@
-# Supabase Database Setup & Migration Guide
+# Supabase & Local PostgreSQL Setup Guide
 
-This guide walks you through applying all database migrations, configuring Row Level Security (RLS), setting up storage buckets, and configuring authentication triggers on your Supabase project.
+This guide walks you through running CampusCoder against your **desktop PostgreSQL** during local development/testing (`DATABASE_MODE=local`), and applying migrations / switching to **Supabase PostgreSQL** (`DATABASE_MODE=supabase`) when ready to deploy.
 
 ---
 
-## 1. Step-by-Step Migration Execution
+## 0. Local Desktop PostgreSQL Workflow (Development & Testing)
+
+1. In `backend/.env`, keep `DATABASE_MODE=local` and replace `YOUR_POSTGRES_PASSWORD` in `LOCAL_DATABASE_URL`:
+   ```env
+   DATABASE_MODE=local
+   LOCAL_DATABASE_URL=postgresql://postgres:YOUR_POSTGRES_PASSWORD@localhost:5432/campuscoder
+   ```
+2. Apply all SQL migrations + local `auth`/`storage` compatibility schemas to your desktop PostgreSQL:
+   ```bash
+   cd backend
+   npm run db:migrate:local
+   ```
+   Or apply migrations **and** copy existing users, rows, and storage files from cloud Supabase into your desktop PostgreSQL:
+   ```bash
+   cd backend
+   npm run db:sync:local
+   ```
+3. (Optional) Set a local password or promote an admin account for local testing:
+   ```bash
+   cd backend
+   npm run db:set-password -- your-email@example.com YourDevPass1
+   npm run db:promote-admin -- your-email@example.com
+   ```
+4. When ready to deploy to production so real users interact with live Supabase PostgreSQL, set `DATABASE_MODE=supabase` in your production backend environment.
+
+---
+
+## 1. Step-by-Step Migration Execution (Cloud Supabase)
 
 To apply the database schema, follow these steps in your **Supabase Dashboard**:
 
@@ -34,9 +61,15 @@ To apply the database schema, follow these steps in your **Supabase Dashboard**:
 | 17 | `20260830000001_create_notes.sql` | Creates `notes` table for engineering course handbooks and study notes. |
 | 18 | `20260902000000_add_event_photos.sql` | Adds `photos text[] DEFAULT '{}'` to `events` table for photo galleries. |
 | 19 | `20261030000000_create_hackathons.sql` | Hosted hackathon pages, team registration, and gated problem statements. |
+| 20 | `20261128000000_add_supabase_avatar_storage.sql` | Ensures `profiles.avatar_url` and creates the public-read-only `avatars` bucket used by backend uploads. |
+| 21 | `20261129000000_create_community_banners_bucket.sql` | Creates the public-read-only `community-banners` bucket for community posters. |
+| 22 | `20261129000001_restore_hackathon_schema.sql` | Restores missing hackathon tables, submissions, evaluations, indexes, functions, and RLS policies without duplicating existing objects. |
+| 23 | `20261129000002_add_participant_certificates.sql` | Tracks hackathon attendance, certificate templates and per-participant certificates, and creates a private certificate storage bucket. |
 
 5. Copy the SQL content from each file, paste it into the editor, and click **Run** (or `Ctrl + Enter`).
 6. Confirm `Success. No rows returned.` after each file before running the next.
+
+The hackathon restoration migration is safe to apply where the tables already exist, but it does not recover deleted hackathon records. If production data was deleted, restore it from a backup before applying migrations.
 
 ---
 
@@ -50,6 +83,9 @@ Under **Supabase Dashboard** -> **Storage**:
    - **`event-photos`**: Max file size: 10MB. Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`.
    - **`project-submissions`**: Max file size: 5MB. Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`.
    - **`notes-handbooks`**: Max file size: 25MB. Allowed MIME types: `application/pdf`, `image/png`, `image/jpeg`.
+   - **`avatars`**: Created by `20261128000000_add_supabase_avatar_storage.sql`; public reads are allowed, while uploads are handled by the backend using the Supabase service key.
+   - **`community-banners`**: Created by `20261129000000_create_community_banners_bucket.sql`; public reads are allowed, while admin uploads are handled by the backend using the Supabase service key.
+   - **`participant-certificates`**: Created as a **private** bucket by `20261129000002_add_participant_certificates.sql`. Do not enable public access; the backend generates short-lived signed links for email and dashboard downloads.
 
 ---
 
