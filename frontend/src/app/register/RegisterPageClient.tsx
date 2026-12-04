@@ -86,11 +86,7 @@ function RegisterForm() {
             setFormData(prev => prev.eventId ? prev : ({ ...prev, eventId: data.events[0].id }));
           }
         } else {
-          const fallbackEvents = placeholderEvents.map(toEventOption);
-          setEvents(fallbackEvents);
-          if (!initialEventId) {
-            setFormData(prev => prev.eventId ? prev : ({ ...prev, eventId: fallbackEvents[0].id }));
-          }
+          setEvents([]);
         }
       } catch {
         console.warn('Backend offline, using static options for registration dropdown');

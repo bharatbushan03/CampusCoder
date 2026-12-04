@@ -16,13 +16,26 @@ import {
   RotateCcw,
   ArrowLeft,
   CheckCircle2,
+  MessageSquare,
+  Phone,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { CollegeSelect } from '@/components/ui/CollegeSelect';
 import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
 import { passwordPolicyError } from '@/lib/validation';
 import { PasswordRules } from '@/components/auth/PasswordRules';
+
+type CommunityLink = {
+  platform: string;
+  url: string;
+};
+
+const fallbackCommunityLinks: CommunityLink[] = [
+  { platform: 'Discord', url: 'https://discord.gg/VdsX64E5E' },
+  { platform: 'WhatsApp', url: 'https://chat.whatsapp.com/KLOHfAjbu91IP5C9SqPnP2' },
+];
 
 export default function SignupPage() {
   const router = useRouter();
@@ -30,6 +43,7 @@ export default function SignupPage() {
   const { sendSignupOtp, verifySignupOtp, resendOtp, user, profile, loading: authLoading } = useAuth();
 
   const redirectParam = searchParams ? searchParams.get('redirect') || searchParams.get('from') : null;
+  const stayForChannels = useRef(false);
 
   // Form State (Step 1)
   const BRANCHES = [
@@ -47,7 +61,9 @@ export default function SignupPage() {
   const [year, setYear] = useState('2027');
 
   // Flow State
-  const [step, setStep] = useState<'form' | 'otp'>('form');
+  const [step, setStep] = useState<'form' | 'otp' | 'channels'>('form');
+  const [communityLinks, setCommunityLinks] = useState<CommunityLink[]>(fallbackCommunityLinks);
+  const [verifiedRole, setVerifiedRole] = useState<string | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const otpInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -60,6 +76,7 @@ export default function SignupPage() {
 
   // If already authenticated, redirect to appropriate destination
   useEffect(() => {
+    if (stayForChannels.current || step === 'channels') return;
     if (!authLoading && user) {
       if (redirectParam && redirectParam.startsWith('/')) {
         router.replace(redirectParam);
@@ -69,7 +86,27 @@ export default function SignupPage() {
         router.replace('/dashboard');
       }
     }
-  }, [user, profile, authLoading, redirectParam, router]);
+  }, [user, profile, authLoading, redirectParam, router, step]);
+
+  useEffect(() => {
+    if (step !== 'channels') return;
+    let cancelled = false;
+    api<{ ok: boolean; links: CommunityLink[] }>('/events/community-links')
+      .then((data) => {
+        if (cancelled || !data?.links?.length) return;
+        const channels = data.links.filter((link) => {
+          const platform = link.platform.toLowerCase();
+          return platform.includes('whatsapp') || platform.includes('discord') || platform.includes('telegram');
+        });
+        setCommunityLinks(channels.length > 0 ? channels : data.links);
+      })
+      .catch(() => {
+        if (!cancelled) setCommunityLinks(fallbackCommunityLinks);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step]);
 
   // Resend cooldown timer
   useEffect(() => {
@@ -185,21 +222,15 @@ export default function SignupPage() {
     setIsSubmitting(true);
 
     try {
+      stayForChannels.current = true;
       const cleanEmail = email.trim().toLowerCase();
       const verifiedProfile = await verifySignupOtp(cleanEmail, enteredOtp);
-
-      setSuccessMsg('Account verified successfully! Redirecting...');
-      setTimeout(() => {
-        if (redirectParam && redirectParam.startsWith('/')) {
-          router.push(redirectParam);
-        } else if (verifiedProfile?.role === 'admin' || verifiedProfile?.role === 'organizer') {
-          router.push('/admin');
-        } else {
-          router.push('/dashboard');
-        }
-        router.refresh();
-      }, 1200);
+      setVerifiedRole(verifiedProfile?.role || 'student');
+      setSuccessMsg('Account verified. Join a community channel to get started.');
+      setStep('channels');
+      setIsSubmitting(false);
     } catch (err) {
+      stayForChannels.current = false;
       const message = err instanceof Error ? err.message : 'Invalid verification code. Please try again.';
       setErrorMsg(message);
       setIsSubmitting(false);
@@ -242,12 +273,14 @@ export default function SignupPage() {
             </span>
           </Link>
           <h1 className="text-xl font-bold text-white font-mono">
-            {step === 'form' ? 'Create your account' : 'Verify your email'}
+            {step === 'form' ? 'Create your account' : step === 'otp' ? 'Verify your email' : 'Join the community'}
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             {step === 'form'
               ? 'Join the community, participate in workshops, and showcase projects.'
-              : `Enter the 6-digit code sent to ${email}`}
+              : step === 'otp'
+                ? `Enter the 6-digit code sent to ${email}`
+                : 'Your account is ready. Hop into WhatsApp or Discord to meet the campus.'}
           </p>
         </div>
 
@@ -266,7 +299,58 @@ export default function SignupPage() {
             </div>
           )}
 
-          {step === 'form' ? (
+          {step === 'channels' ? (
+            <div className="space-y-5">
+              <div className="text-center">
+                <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-300">
+                  <CheckCircle2 className="size-7" />
+                </div>
+                <p className="text-sm font-semibold text-white">You&apos;re in, {fullName.split(' ')[0] || 'coder'}.</p>
+                <p className="mt-1 text-xs text-slate-400">Pick a channel. Both stay open after you continue.</p>
+              </div>
+              <div className="space-y-3">
+                {communityLinks.map((link) => {
+                  const platform = link.platform.toLowerCase();
+                  const isDiscord = platform.includes('discord');
+                  const isWhatsApp = platform.includes('whatsapp');
+                  return (
+                    <a
+                      key={link.platform}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0c1424] px-4 py-3 transition-colors hover:border-emerald-400/40"
+                    >
+                      <span className="flex items-center gap-3 text-sm font-medium text-white">
+                        <span className={`flex size-9 items-center justify-center rounded-full ${isDiscord ? 'bg-[#5865F2]/20 text-[#8ea0ff]' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                          {isDiscord ? <MessageSquare className="size-4" /> : <Phone className="size-4" />}
+                        </span>
+                        {isWhatsApp ? 'WhatsApp' : isDiscord ? 'Discord' : link.platform}
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-300">Join</span>
+                    </a>
+                  );
+                })}
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                className="w-full"
+                onClick={() => {
+                  if (redirectParam && redirectParam.startsWith('/')) {
+                    router.push(redirectParam);
+                  } else if (verifiedRole === 'admin' || verifiedRole === 'organizer') {
+                    router.push('/admin');
+                  } else {
+                    router.push('/dashboard');
+                  }
+                  router.refresh();
+                }}
+              >
+                Continue to dashboard <ArrowRight className="size-4" />
+              </Button>
+            </div>
+          ) : step === 'form' ? (
             /* STEP 1: Registration Form */
             <form onSubmit={handleInitiateSignup} className="space-y-5">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -511,7 +595,7 @@ export default function SignupPage() {
             </form>
           )}
 
-          {/* Prompt to login */}
+          {step !== 'channels' && (
           <div className="text-center mt-6 pt-6 border-t border-slate-900">
             <p className="text-xs text-slate-400">
               Already have an account?{' '}
@@ -520,6 +604,7 @@ export default function SignupPage() {
               </Link>
             </p>
           </div>
+          )}
         </Card>
 
         {/* Back link */}

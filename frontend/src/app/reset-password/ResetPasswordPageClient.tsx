@@ -19,12 +19,24 @@ import { api } from '@/lib/api';
 import { passwordPolicyError } from '@/lib/validation';
 import { PasswordRules } from '@/components/auth/PasswordRules';
 
-function getRecoveryAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash;
-  if (!hash) return null;
-  const params = new URLSearchParams(hash.slice(1));
-  return params.get('access_token') || params.get('token');
+function getRecoveryParams(): { accessToken: string | null; tokenHash: string | null } {
+  if (typeof window === 'undefined') return { accessToken: null, tokenHash: null };
+  const hashParams = window.location.hash ? new URLSearchParams(window.location.hash.slice(1)) : null;
+  const searchParams = window.location.search ? new URLSearchParams(window.location.search) : null;
+
+  const accessToken =
+    hashParams?.get('access_token') ||
+    hashParams?.get('token') ||
+    searchParams?.get('access_token') ||
+    searchParams?.get('token') ||
+    null;
+
+  const tokenHash =
+    searchParams?.get('token_hash') ||
+    hashParams?.get('token_hash') ||
+    null;
+
+  return { accessToken, tokenHash };
 }
 
 function getEmailQueryParam(): string {
@@ -36,6 +48,7 @@ function getEmailQueryParam(): string {
 export default function ResetPasswordPage() {
   const router = useRouter();
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [tokenHash, setTokenHash] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [password, setPassword] = useState('');
@@ -49,9 +62,12 @@ export default function ResetPasswordPage() {
   const otpInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    const token = getRecoveryAccessToken();
+    const { accessToken: token, tokenHash: hashToken } = getRecoveryParams();
     if (token) {
       setAccessToken(token);
+    }
+    if (hashToken) {
+      setTokenHash(hashToken);
     }
     const emailParam = getEmailQueryParam();
     if (emailParam) {
@@ -128,6 +144,19 @@ export default function ResetPasswordPage() {
     }
   };
 
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasteData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasteData) return;
+
+    const newOtp = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasteData.length; i++) {
+      newOtp[i] = pasteData[i];
+    }
+    setOtp(newOtp);
+    otpInputsRef.current[Math.min(pasteData.length, 5)]?.focus();
+  };
+
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -146,12 +175,13 @@ export default function ResetPasswordPage() {
     }
 
     const fullOtp = otp.join('');
+    const hasRecoveryToken = Boolean(accessToken || tokenHash);
 
-    if (!accessToken && fullOtp.length !== 6) {
+    if (!hasRecoveryToken && fullOtp.length !== 6) {
       setErrorMsg('Please enter all 6 digits of your verification code.');
       return;
     }
-    if (!accessToken && !email) {
+    if (!hasRecoveryToken && !email) {
       setErrorMsg('Please provide your email address.');
       return;
     }
@@ -166,6 +196,7 @@ export default function ResetPasswordPage() {
         body: JSON.stringify({
           password,
           accessToken: accessToken || undefined,
+          tokenHash: tokenHash || undefined,
           email: email ? email.trim().toLowerCase() : undefined,
           otp: fullOtp.length === 6 ? fullOtp : undefined,
         }),
@@ -199,7 +230,7 @@ export default function ResetPasswordPage() {
           </Link>
           <h1 className="text-xl font-bold text-white font-mono">Set New Password</h1>
           <p className="text-xs text-slate-400 mt-1">
-            {accessToken
+            {accessToken || tokenHash
               ? 'Enter your new secure password below.'
               : 'Enter the 6-digit code sent to your email and your new password.'}
           </p>
@@ -223,7 +254,7 @@ export default function ResetPasswordPage() {
 
           {!successMsg ? (
             <form onSubmit={handleResetPassword} className="space-y-5">
-              {!accessToken && (
+              {!accessToken && !tokenHash && (
                 <>
                   {/* Email */}
                   <div>
@@ -265,6 +296,7 @@ export default function ResetPasswordPage() {
                           value={digit}
                           onChange={(e) => handleOtpChange(idx, e.target.value)}
                           onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                          onPaste={handleOtpPaste}
                           className="w-11 h-12 text-center text-lg font-mono font-bold text-white bg-slate-900 border border-slate-800 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
                         />
                       ))}

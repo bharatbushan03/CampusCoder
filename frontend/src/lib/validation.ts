@@ -137,6 +137,7 @@ export const noteSchema = z.object({
   author: z.string().max(100).optional().nullable(),
   college: z.string().optional().default('MIET'),
   tags: z.array(z.string()).default([]),
+  topics: z.array(z.any()).default([]),
   highlights: z.array(z.string()).default([]),
   folder_id: uuidSchema.optional().nullable(),
   folder_name: z.string().max(100).optional().nullable(),
