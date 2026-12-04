@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation';
 import { 
   Search,
   ExternalLink,
-  ArrowRight,
   Settings,
   PlusCircle,
   Loader2,
@@ -43,8 +42,6 @@ const CATEGORIES: { id: ResourceCategory | 'all'; label: string }[] = [
   { id: 'interview-prep', label: 'Interview Prep' },
   { id: 'free-tools', label: 'Developer Tools' },
   { id: 'open-source', label: 'Open Source' },
-  { id: 'competitions', label: 'Competitions' },
-  { id: 'notes', label: 'Semester Notes' },
 ];
 
 function ResourcesPageContent() {
@@ -55,8 +52,11 @@ function ResourcesPageContent() {
   const initialCategoryParam = searchParams.get('category');
   const initialTabParam = searchParams.get('tab');
   const initialYearParam = searchParams.get('year') as YearLevel | 'all' | null;
+  const requestedView = initialTabParam || initialCategoryParam;
+  const viewFromUrl: 'all' | 'competitions' | 'notes' =
+    requestedView === 'competitions' || requestedView === 'notes' ? requestedView : 'all';
 
-  const [activeTab, setActiveTab] = useState<'all' | 'competitions' | 'notes'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'competitions' | 'notes'>(viewFromUrl);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<ResourceCategory | 'all'>('all');
   const [notesYear, setNotesYear] = useState<YearLevel | 'all'>(initialYearParam || 'all');
@@ -97,7 +97,7 @@ function ResourcesPageContent() {
 
   // Handle URL query parameters on load
   useEffect(() => {
-    const target = initialCategoryParam || initialTabParam;
+    const target = initialTabParam || initialCategoryParam;
     if (target === 'competitions') {
       setActiveTab('competitions');
       setActiveCategory('competitions');
@@ -107,6 +107,9 @@ function ResourcesPageContent() {
       if (initialYearParam) {
         setNotesYear(initialYearParam);
       }
+    } else if (target === 'all' || target === 'library') {
+      setActiveTab('all');
+      setActiveCategory('all');
     } else if (initialCategoryParam) {
       setActiveCategory(initialCategoryParam as ResourceCategory);
       setActiveTab('all');
@@ -119,13 +122,6 @@ function ResourcesPageContent() {
 
   const handleCategoryClick = (catId: ResourceCategory | 'all') => {
     setActiveCategory(catId);
-    if (catId === 'competitions') {
-      setActiveTab('competitions');
-    } else if (catId === 'notes') {
-      setActiveTab('notes');
-    } else {
-      setActiveTab('all');
-    }
   };
 
   const filteredResources = useMemo(() => {
@@ -136,7 +132,9 @@ function ResourcesPageContent() {
         res.description.toLowerCase().includes(q) ||
         res.tags.some(tag => tag.toLowerCase().includes(q));
 
-      const matchesCategory = activeCategory === 'all' ? true : res.category === activeCategory;
+      const matchesCategory = activeCategory === 'all'
+        ? res.category !== 'competitions' && res.category !== 'notes'
+        : res.category === activeCategory;
       return matchesSearch && matchesCategory;
     });
   }, [allResources, searchQuery, activeCategory]);
@@ -148,12 +146,18 @@ function ResourcesPageContent() {
       <AnimatedSection className="space-y-3" direction="up">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-white/[0.08] pb-6">
           <div className="space-y-2 max-w-2xl">
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-emerald-400">CampusCoder Library</p>
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-emerald-400">
+              {activeTab === 'competitions' ? 'Competitions Arena' : activeTab === 'notes' ? 'Semester Notes' : 'Curated Library'}
+            </p>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              Developer Resources
+              {activeTab === 'competitions' ? 'Competitions Arena' : activeTab === 'notes' ? 'Semester Notes' : 'Curated Library'}
             </h1>
             <p className="text-sm leading-relaxed text-slate-400">
-              Curated tools, study material, competitions, and semester handbooks for your next build.
+              {activeTab === 'competitions'
+                ? 'Student hackathons and coding competitions.'
+                : activeTab === 'notes'
+                  ? 'Subject handbooks and semester notes.'
+                  : 'Tools, courses, roadmaps, and study material for your next build.'}
             </p>
           </div>
 
@@ -174,54 +178,7 @@ function ResourcesPageContent() {
         </div>
       </AnimatedSection>
 
-      {/* Main View Mode Selector (Tabs) */}
-      <AnimatedSection direction="none" delay={0.05}>
-        <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-1 p-1 bg-[#0e1422] border border-white/[0.08] rounded-xl w-full sm:w-fit">
-          <button
-            onClick={() => {
-              setActiveTab('all');
-              setActiveCategory('all');
-            }}
-            className={`px-4 py-2.5 rounded-lg font-mono text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'all'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Curated Library
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('competitions');
-              setActiveCategory('competitions');
-            }}
-            className={`px-4 py-2.5 rounded-lg font-mono text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'competitions'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Competitions Arena
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('notes');
-              setActiveCategory('notes');
-            }}
-            className={`px-4 py-2.5 rounded-lg font-mono text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'notes'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Semester Notes Hub
-          </button>
-        </div>
-      </AnimatedSection>
-
-      {/* RENDER DEDICATED SECTIONS BASED ON ACTIVE TAB */}
+      {/* RENDER DEDICATED SECTIONS BASED ON THE NAV ITEM */}
       {activeTab === 'competitions' && (
         <AnimatedSection direction="none" delay={0.08}>
           <CompetitionsSection initialSearch={searchQuery} />
@@ -336,41 +293,15 @@ function ResourcesPageContent() {
 
                     {/* Footer Action */}
                     <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between">
-                      {res.category === 'competitions' ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTab('competitions');
-                            setActiveCategory('competitions');
-                          }}
-                          className="w-full flex items-center justify-between text-xs font-mono font-semibold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
-                        >
-                          View in Competitions Arena
-                          <ArrowRight className="size-3.5" />
-                        </button>
-                      ) : res.category === 'notes' ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTab('notes');
-                            setActiveCategory('notes');
-                          }}
-                          className="w-full flex items-center justify-between text-xs font-mono font-semibold text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer"
-                        >
-                          Open Notes Vault
-                          <ArrowRight className="size-3.5" />
-                        </button>
-                      ) : (
-                        <a 
-                          href={res.url} 
-                          target="_blank" 
-                          rel="noopener noreferrer"
-                          className="w-full flex items-center justify-between text-xs font-mono font-semibold text-emerald-400 hover:text-emerald-300 transition-colors group/link"
-                        >
-                          Open Resource
-                          <ExternalLink className="size-3.5 group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 transition-transform" />
-                        </a>
-                      )}
+                      <a
+                        href={res.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full flex items-center justify-between text-xs font-mono font-semibold text-emerald-400 hover:text-emerald-300 transition-colors group/link"
+                      >
+                        Open Resource
+                        <ExternalLink className="size-3.5 group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 transition-transform" />
+                      </a>
                     </div>
 
                   </Card>

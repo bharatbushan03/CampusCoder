@@ -1,42 +1,174 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Terminal, Menu, X, LogOut, LayoutDashboard, ShieldAlert, ChevronDown } from 'lucide-react';
+import { ChevronDown, Menu, X, LogOut, LayoutDashboard, ShieldAlert, Search } from 'lucide-react';
 import { Button } from './ui/Button';
 import { useAuth } from '@/lib/auth';
 
 const navLinks = [
-  { label: 'Sprints', href: '/events' },
-  { label: 'Hackathons', href: '/hackathons' },
-  { label: 'Workshops', href: '/workshops' },
+  { label: 'Home', href: '/' },
+  { label: 'Communities', href: '/communities' },
+  { label: 'Events', href: '/events' },
   { label: 'Resources', href: '/resources' },
   { label: 'Showcase', href: '/showcase' },
   { label: 'Leaderboard', href: '/leaderboard' },
   { label: 'About', href: '/about' },
-  { label: 'Archive', href: '/events/archive' },
 ];
+
+const eventMenu = [
+  { label: 'Sprints', href: '/events?type=coding_session' },
+  { label: 'Workshops', href: '/workshops' },
+  { label: 'Archive', href: '/events/archive' },
+  { label: 'Coding Challenges', href: '/events?type=challenge' },
+  { label: 'Hackathons', href: '/hackathons' },
+];
+
+const resourceMenu = [
+  { label: 'Curated Library', href: '/resources?tab=all' },
+  { label: 'Competitions Arena', href: '/resources?tab=competitions' },
+  { label: 'Semester Notes', href: '/resources?tab=notes' },
+];
+
+function NavMenu({
+  label,
+  href,
+  active,
+  open,
+  onOpenChange,
+  items,
+  isItemActive,
+  onNavigate,
+}: {
+  label: string;
+  href: string;
+  active: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  items: { label: string; href: string }[];
+  isItemActive: (href: string) => boolean;
+  onNavigate: (href: string) => void;
+}) {
+  return (
+    <div
+      className="relative"
+      onMouseEnter={() => onOpenChange(true)}
+      onMouseLeave={() => onOpenChange(false)}
+      onFocus={() => onOpenChange(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) onOpenChange(false);
+      }}
+    >
+      <Link
+        href={href}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+          active
+            ? 'bg-emerald-500 text-[#06281c]'
+            : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        {label}
+        <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </Link>
+      {open && (
+        <div className="absolute left-0 top-full z-[70] pt-2">
+          <div role="menu" className="min-w-52 rounded-xl border border-white/[0.09] bg-[#0c1424] p-1.5 shadow-2xl">
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                role="menuitem"
+                onClick={() => {
+                  onOpenChange(false);
+                  onNavigate(item.href);
+                }}
+                className={`block rounded-lg px-3 py-2 text-sm ${
+                  isItemActive(item.href)
+                    ? 'bg-emerald-500/15 text-emerald-200'
+                    : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const Navbar: React.FC = React.memo(function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [locationSearch, setLocationSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [scrolled, setScrolled] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const { user, profile, loading, logout } = useAuth();
 
   const pathname = usePathname();
   const router = useRouter();
 
-  const isActive = (href: string) => pathname === href;
+  const isActive = (href: string) => {
+    if (href === '/') return pathname === '/';
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const isEventsActive = isActive('/events') || isActive('/workshops') || isActive('/hackathons');
+  const isResourcesActive = isActive('/resources') || isActive('/notes');
+
+  const isEventItemActive = (href: string) => {
+    const url = new URL(href, 'http://localhost');
+    const type = url.searchParams.get('type');
+    if (type) {
+      return pathname === '/events' && new URLSearchParams(locationSearch).get('type') === type;
+    }
+    return pathname === url.pathname || pathname.startsWith(`${url.pathname}/`);
+  };
+
+  const isResourceItemActive = (href: string) => {
+    const tab = new URL(href, 'http://localhost').searchParams.get('tab');
+    const params = new URLSearchParams(locationSearch);
+    const current = params.get('tab') || params.get('category');
+    if (tab === 'notes' && isActive('/notes')) return true;
+    if (tab === 'all') return pathname === '/resources' && (!current || current === 'all');
+    return pathname === '/resources' && current === tab;
+  };
+
+  const rememberQuery = (href: string) => {
+    setLocationSearch(href.includes('?') ? href.slice(href.indexOf('?')) : '');
+  };
+
+  useEffect(() => {
+    setLocationSearch(window.location.search);
+  }, [pathname]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 20);
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [dropdownOpen]);
 
   const handleLogout = async () => {
     try {
@@ -49,169 +181,191 @@ export const Navbar: React.FC = React.memo(function Navbar() {
     }
   };
 
-  const getInitials = () => {
-    if (profile?.full_name) {
-      return profile.full_name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+  const getInitial = () => {
+    if (profile?.full_name?.trim()) {
+      return profile.full_name.trim()[0].toUpperCase();
     }
-    return user?.email?.slice(0, 2).toUpperCase() || 'CC';
+    return user?.email?.[0]?.toUpperCase() || 'C';
   };
 
-  useEffect(() => {
-    if (!dropdownOpen) return;
-    const handleClose = () => setDropdownOpen(false);
-    window.addEventListener('click', handleClose);
-    return () => window.removeEventListener('click', handleClose);
-  }, [dropdownOpen]);
+  const submitSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    setSearchOpen(false);
+    router.push(query ? `/events?q=${encodeURIComponent(query)}` : '/events');
+  };
+
+  const isAdmin = profile?.role === 'admin';
 
   return (
-    <header 
-      className={`sticky top-0 z-50 w-full transition-all duration-200 border-b ${
-        scrolled 
-          ? 'bg-[#080b11]/90 backdrop-blur-xl border-white/[0.08] py-1' 
-          : 'bg-[#080b11]/75 backdrop-blur-md border-white/[0.05] py-1.5'
+    <header
+      className={`sticky top-0 z-50 w-full border-b transition-all duration-200 ${
+        scrolled
+          ? 'border-white/[0.08] bg-[#050816]/90 py-1 backdrop-blur-xl'
+          : 'border-white/[0.05] bg-[#050816]/80 py-1.5 backdrop-blur-md'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-12 items-center justify-between">
-          {/* Logo */}
-          <div className="flex items-center">
-            <Link href="/" className="flex items-center gap-2 group">
-              <motion.div 
-                whileHover={{ rotate: 4, scale: 1.03 }}
-                className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 border border-emerald-500/25 group-hover:border-emerald-500/50 transition-all"
-              >
-                <Terminal className="size-4 text-emerald-400" />
-              </motion.div>
-              <span className="font-mono text-base font-bold tracking-tight text-white group-hover:text-emerald-400 transition-colors hidden sm:block">
-                Campus<span className="text-emerald-400 font-sans font-semibold">Coder</span>
-              </span>
-            </Link>
-          </div>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex h-14 items-center justify-between gap-4">
+          <Link href="/" className="flex shrink-0 items-center gap-2.5 group">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500 text-[#06281c] shadow-[0_0_18px_rgba(16,185,129,0.35)]">
+              <span className="font-mono text-[11px] font-black leading-none">&lt;/&gt;</span>
+            </span>
+            <span className="hidden text-[15px] font-semibold tracking-tight text-white sm:block">
+              CampusCoder
+            </span>
+          </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1 bg-[#0e1422] px-2 py-1 rounded-xl border border-white/[0.07] overflow-x-auto max-w-[50vw] lg:max-w-none" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`relative text-[11px] font-semibold px-3 py-1 rounded-lg transition-all font-mono uppercase tracking-wider ${
-                  isActive(link.href) 
-                    ? 'text-emerald-300' 
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {isActive(link.href) && (
-                  <motion.div
-                    layoutId="nav-active"
-                    className="absolute inset-0 bg-[#172033] border border-white/[0.1] rounded-lg shadow-sm"
-                    transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+          <nav className="hidden min-w-0 items-center gap-0.5 lg:flex">
+            {navLinks.map((link) => {
+              if (link.href === '/events') {
+                return (
+                  <NavMenu
+                    key={link.href}
+                    label={link.label}
+                    href={link.href}
+                    active={isEventsActive}
+                    open={eventsOpen}
+                    onOpenChange={(open) => {
+                      setEventsOpen(open);
+                      if (open) setResourcesOpen(false);
+                    }}
+                    items={eventMenu}
+                    isItemActive={isEventItemActive}
+                    onNavigate={rememberQuery}
                   />
-                )}
-                <span className="relative z-10">{link.label}</span>
-              </Link>
-            ))}
+                );
+              }
+              if (link.href === '/resources') {
+                return (
+                  <NavMenu
+                    key={link.href}
+                    label={link.label}
+                    href={link.href}
+                    active={isResourcesActive}
+                    open={resourcesOpen}
+                    onOpenChange={(open) => {
+                      setResourcesOpen(open);
+                      if (open) setEventsOpen(false);
+                    }}
+                    items={resourceMenu}
+                    isItemActive={isResourceItemActive}
+                    onNavigate={rememberQuery}
+                  />
+                );
+              }
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={`rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                    isActive(link.href)
+                      ? 'bg-emerald-500 text-[#06281c]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
           </nav>
 
-          {/* User actions */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            {searchOpen ? (
+              <form onSubmit={submitSearch} className="hidden items-center sm:flex">
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onBlur={() => {
+                    if (!searchQuery.trim()) setSearchOpen(false);
+                  }}
+                  placeholder="Search events"
+                  aria-label="Search events"
+                  className="h-9 w-40 rounded-full border border-white/10 bg-[#0c1424] px-3 text-xs text-white outline-none placeholder:text-slate-500 focus:border-emerald-400/40 lg:w-48"
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                aria-label="Search events"
+                onClick={() => setSearchOpen(true)}
+                className="hidden size-9 items-center justify-center rounded-full text-slate-300 hover:bg-white/[0.05] hover:text-white sm:flex"
+              >
+                <Search className="size-4" />
+              </button>
+            )}
+
             {loading ? (
-              <div className="size-7 rounded-full bg-white/[0.05] animate-pulse" />
+              <div className="size-9 rounded-full bg-white/[0.06] animate-pulse" />
             ) : user ? (
-              <div className="relative" onClick={(e) => e.stopPropagation()}>
-                <motion.button 
+              <div className="relative" ref={menuRef}>
+                <button
                   type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setDropdownOpen(!dropdownOpen)}
-                  className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-lg bg-[#0e1422] border border-white/[0.08] hover:border-white/[0.16] transition-all cursor-pointer"
+                  aria-expanded={dropdownOpen}
+                  aria-haspopup="menu"
+                  aria-label="Open account menu"
+                  onClick={() => setDropdownOpen((open) => !open)}
+                  className="flex size-9 items-center justify-center overflow-hidden rounded-full bg-emerald-500 text-sm font-bold text-[#06281c] ring-2 ring-emerald-400/30 transition-transform hover:scale-105"
                 >
                   {profile?.avatar_url ? (
-                    <div className="size-6 rounded-md overflow-hidden relative border border-emerald-500/30 shrink-0">
-                      <Image
-                        src={profile.avatar_url}
-                        alt={profile.full_name || 'Profile'}
-                        fill
-                        unoptimized
-                        className="object-cover"
-                      />
-                    </div>
+                    <Image
+                      src={profile.avatar_url}
+                      alt={profile.full_name || 'Profile'}
+                      width={36}
+                      height={36}
+                      unoptimized
+                      className="size-9 rounded-full object-cover"
+                    />
                   ) : (
-                    <div className="size-6 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center font-mono text-[10px] font-bold text-emerald-400">
-                      {getInitials()}
-                    </div>
+                    getInitial()
                   )}
-                  <span className="text-[11px] font-medium text-slate-300 hidden lg:block">{profile?.full_name?.split(' ')[0] || 'Coder'}</span>
-                  <ChevronDown className={`size-3 text-slate-500 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`} />
-                </motion.button>
-                
+                </button>
+
                 <AnimatePresence>
                   {dropdownOpen && (
-                    <motion.div 
+                    <motion.div
+                      role="menu"
                       initial={{ opacity: 0, y: 8, scale: 0.96 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                      transition={{ duration: 0.15, ease: "easeOut" }}
-                      className="absolute right-0 mt-2.5 w-60 rounded-xl border border-white/[0.09] bg-[#0e1422] p-1.5 shadow-2xl z-[70]"
+                      transition={{ duration: 0.15, ease: 'easeOut' }}
+                      className="absolute right-0 z-[70] mt-2.5 w-52 rounded-xl border border-white/[0.09] bg-[#0c1424] p-1.5 shadow-2xl"
                     >
-                      <div className="px-3 py-2.5 border-b border-white/[0.07] mb-1 flex items-center gap-2.5">
-                        {profile?.avatar_url && (
-                          <div className="size-8 rounded-full overflow-hidden relative border border-emerald-500/30 shrink-0">
-                            <Image
-                              src={profile.avatar_url}
-                              alt={profile.full_name || 'Profile'}
-                              fill
-                              unoptimized
-                              className="object-cover"
-                            />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-white truncate">{profile?.full_name || 'Member'}</p>
-                          <p className="text-[10px] text-slate-500 font-mono truncate">{user.email}</p>
-                          {profile?.role && (
-                            <span className="inline-flex mt-1.5 items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 text-[9px] font-mono font-bold text-emerald-400 border border-emerald-500/20 uppercase">
-                              {profile.role}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      
                       <Link
                         href="/dashboard"
-                        className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.05] hover:text-white transition-all"
+                        role="menuitem"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-slate-200 hover:bg-white/[0.06] hover:text-white"
                       >
-                        <LayoutDashboard className="size-3.5 text-slate-400" /> My Dashboard
+                        <LayoutDashboard className="size-4 text-emerald-300" /> My Dashboard
                       </Link>
-                      
-                      {(profile?.role === 'admin' || profile?.role === 'organizer') && (
+                      {isAdmin && (
                         <Link
                           href="/admin"
-                          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.05] hover:text-white transition-all"
+                          role="menuitem"
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-slate-200 hover:bg-white/[0.06] hover:text-white"
                         >
-                          <ShieldAlert className="size-3.5 text-slate-400" /> Admin Console
+                          <ShieldAlert className="size-4 text-emerald-300" /> Admin Dashboard
                         </Link>
                       )}
-
-                      <div className="border-t border-white/[0.07] mt-1 pt-1">
-                        <button type="button"
-                          onClick={handleLogout}
-                          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-red-400 hover:bg-red-500/10 transition-all cursor-pointer"
-                        >
-                          <LogOut className="size-3.5 text-red-400" /> Log Out
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleLogout}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-red-300 hover:bg-red-500/10"
+                      >
+                        <LogOut className="size-4" /> Logout
+                      </button>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <Link href="/login" className="hidden sm:block">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                  >
-                    Login
-                  </Button>
+              <div className="hidden items-center gap-2 sm:flex">
+                <Link href="/login">
+                  <Button variant="ghost" size="sm">Login</Button>
                 </Link>
                 <Link href="/signup">
                   <Button variant="primary" size="sm">Join Community</Button>
@@ -219,56 +373,72 @@ export const Navbar: React.FC = React.memo(function Navbar() {
               </div>
             )}
 
-            {/* Mobile menu button */}
-            <button 
+            <button
               type="button"
               aria-label={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
               onClick={() => setIsOpen(!isOpen)}
-              className="flex md:hidden size-9 items-center justify-center rounded-lg bg-[#0e1422] border border-white/[0.08] text-slate-400 hover:text-white transition-all cursor-pointer"
+              className="flex size-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#0c1424] text-slate-300 hover:text-white lg:hidden"
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={isOpen ? 'close' : 'menu'}
-                  initial={{ opacity: 0, rotate: -90 }}
-                  animate={{ opacity: 1, rotate: 0 }}
-                  exit={{ opacity: 0, rotate: 90 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  {isOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-                </motion.div>
-              </AnimatePresence>
+              {isOpen ? <X className="size-4" /> : <Menu className="size-4" />}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile Menu */}
       <AnimatePresence>
         {isOpen && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2, ease: "easeInOut" }}
-            className="md:hidden border-t border-white/[0.07] bg-[#080b11]/98 backdrop-blur-xl overflow-hidden"
+            transition={{ duration: 0.2, ease: 'easeInOut' }}
+            className="overflow-hidden border-t border-white/[0.07] bg-[#050816]/98 backdrop-blur-xl lg:hidden"
           >
-            <div className="space-y-1 px-4 py-5">
+            <div className="space-y-1 px-4 py-4">
+              <form onSubmit={submitSearch} className="mb-3">
+                <input
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search events"
+                  aria-label="Search events"
+                  className="h-10 w-full rounded-full border border-white/10 bg-[#0c1424] px-4 text-sm text-white outline-none placeholder:text-slate-500"
+                />
+              </form>
               {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setIsOpen(false)}
-                  className={`flex items-center px-3 py-2 rounded-lg text-xs font-mono uppercase tracking-wider font-semibold transition-all ${
-                    isActive(link.href)
-                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-white'
-                  }`}
-                >
-                  {link.label}
-                </Link>
+                <div key={link.href}>
+                  <Link
+                    href={link.href}
+                    onClick={() => setIsOpen(false)}
+                    className={`flex items-center rounded-full px-3 py-2 text-sm font-medium ${
+                      (link.href === '/events' ? isEventsActive : link.href === '/resources' ? isResourcesActive : isActive(link.href))
+                        ? 'bg-emerald-500 text-[#06281c]'
+                        : 'text-slate-300 hover:bg-white/[0.04] hover:text-white'
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                  {(link.href === '/events' || link.href === '/resources') && (
+                    <div className="ml-3 mt-1 space-y-0.5 border-l border-white/10 pl-3">
+                      {(link.href === '/events' ? eventMenu : resourceMenu).map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setIsOpen(false)}
+                          className={`block rounded-full px-3 py-1.5 text-sm ${
+                            (link.href === '/events' ? isEventItemActive(item.href) : isResourceItemActive(item.href))
+                              ? 'text-emerald-300'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {item.label}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ))}
               {!user && (
-                <div className="grid grid-cols-2 gap-2.5 pt-4 border-t border-white/[0.07] mt-3">
+                <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.07] pt-4">
                   <Link href="/login" onClick={() => setIsOpen(false)}>
                     <Button variant="outline" size="sm" className="w-full">Login</Button>
                   </Link>
@@ -283,4 +453,4 @@ export const Navbar: React.FC = React.memo(function Navbar() {
       </AnimatePresence>
     </header>
   );
-});
+});

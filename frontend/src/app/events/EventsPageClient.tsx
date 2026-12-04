@@ -121,6 +121,16 @@ export default function EventsPage() {
   const [clubFilter, setClubFilter] = useState('all');
   
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const query = params.get('q');
+    const type = params.get('type');
+    if (query) setSearchQuery(query);
+    if (type && eventTypeOptions.some((option) => option.value === type)) {
+      setTypeFilter(type);
+    }
+  }, []);
+
+  useEffect(() => {
     const loadEvents = async () => {
       try {
         const data = await api<{ ok: boolean; events: EventRow[] }>('/events');
