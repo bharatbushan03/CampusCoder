@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { uploadToAzureBlob, isAzureStorageConfigured } from './azureStorage';
 
-const ATS_BASE_URL = (process.env.HACKEVAL_ATS_URL || 'https://hackeval-2030.azurewebsites.net').replace(/\/+$/, '');
+const ATS_BASE_URL = (process.env.HACKEVAL_ATS_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
 
 export interface AtsCriterionScores {
   problem_clarity: number;
@@ -16,15 +16,19 @@ export interface AtsSubmissionResult {
   file_name: string;
   project_title: string;
   team_name: string;
-  total_score: number;
-  verdict: 'Excellent' | 'Strong' | 'Promising' | 'Needs Improvement';
-  status: 'completed' | 'partial' | 'failed';
+  total_score: number | null;
+  verdict: 'Excellent' | 'Strong' | 'Promising' | 'Needs Improvement' | null;
+  status: 'completed' | 'partial' | 'failed' | 'skipped';
   summary: string;
   strengths: string[];
   weaknesses: string[];
   recommendations: string[];
   criterion_scores: AtsCriterionScores;
   criterion_justifications: Record<string, string>;
+  evidence_checked: number;
+  evidence_verified: number;
+  adjustments: string[];
+  errors: string[];
   document_url?: string | null;
   github_url?: string | null;
   demo_url?: string | null;
@@ -42,7 +46,7 @@ export interface AtsEvaluationJobResult {
   report_buffer?: Buffer;
   report_url?: string | null;
   report_filename?: string;
-  source: 'remote_ats' | 'local_evaluator';
+  source: 'integrated_ats';
 }
 
 /**
@@ -67,8 +71,12 @@ export function computeVerdict(totalScore: number): 'Excellent' | 'Strong' | 'Pr
   return 'Needs Improvement';
 }
 
+function safeFilePart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'submission';
+}
+
 /**
- * Builds a ZIP buffer containing each submission document for sending to HackEval ATS
+ * Builds a ZIP buffer containing each submission document for the HackEval evaluator.
  */
 export async function buildSubmissionsZip(
   submissions: Array<{
@@ -79,6 +87,8 @@ export async function buildSubmissionsZip(
     document_url?: string | null;
     document_filename?: string | null;
     github_url?: string | null;
+    demo_url?: string | null;
+    video_url?: string | null;
     tech_stack?: string[];
     track?: string | null;
   }>
@@ -86,46 +96,44 @@ export async function buildSubmissionsZip(
   const zip = new JSZip();
 
   for (const sub of submissions) {
-    const safeTitle = (sub.project_title || 'Project').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeTeam = (sub.team_name || 'Team').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filePrefix = [
+      safeFilePart(sub.id),
+      safeFilePart(sub.team_name || 'Team'),
+      safeFilePart(sub.project_title || 'Project'),
+    ].join('_');
     let documentAttached = false;
 
-    // 1. If submission has an Azure Blob document URL, attempt to download it
+    // The evaluator supports PDF and PPTX. Other/missing documents use the submitted project details.
     if (sub.document_url) {
       try {
         const resp = await fetch(sub.document_url, { signal: AbortSignal.timeout(10000) });
         if (resp.ok) {
           const arrayBuffer = await resp.arrayBuffer();
-          const ext = sub.document_filename?.split('.').pop() || 'pdf';
-          const fileName = `${safeTeam}_${safeTitle}.${ext}`;
-          zip.file(fileName, Buffer.from(arrayBuffer));
-          documentAttached = true;
+          const ext = sub.document_filename?.split('.').pop()?.toLowerCase();
+          if (ext === 'pdf' || ext === 'pptx') {
+            zip.file(`${filePrefix}.${ext}`, Buffer.from(arrayBuffer));
+            documentAttached = true;
+          }
         }
       } catch (err: any) {
         console.warn(`[ATS] Could not fetch document for ${sub.project_title}:`, err.message);
       }
     }
 
-    // 2. If no document was downloaded or attached, create a structured pitch deck document (.pdf or .txt)
+    // If the deck is unavailable, evaluate only details explicitly supplied in the submission.
     if (!documentAttached) {
       const summaryContent = `# Project Pitch Deck: ${sub.project_title}
 Team: ${sub.team_name}
 Track: ${sub.track || 'General Innovation'}
 Tech Stack: ${(sub.tech_stack || []).join(', ') || 'Full Stack'}
 Repository: ${sub.github_url || 'N/A'}
+Live Demo: ${sub.demo_url || 'Not provided'}
+Video: ${sub.video_url || 'Not provided'}
 
-## Executive Summary
-${sub.project_description || 'No detailed description provided.'}
-
-## Technical Architecture & Methodology
-- Architecture: Modular distributed client-server model
-- Core Framework: Built for high throughput, maintainability, and security
-- Target Audience: Collegiate campus innovators and enterprise partners
-
-## Impact & Viability
-Addresses real-world friction points with an automated, scalable software solution.
+## Project Description
+${sub.project_description || 'No project description was provided.'}
 `;
-      zip.file(`${safeTeam}_${safeTitle}_Proposal.txt`, summaryContent);
+      zip.file(`${filePrefix}_Proposal.txt`, summaryContent);
     }
   }
 
@@ -133,99 +141,127 @@ Addresses real-world friction points with an automated, scalable software soluti
 }
 
 /**
- * Submits the ZIP to HackEval ATS (https://hackeval-2030.azurewebsites.net)
+ * Submits the ZIP to the co-deployed HackEval evaluator.
  */
-export async function submitToHackEvalAts(zipBuffer: Buffer): Promise<AtsEvaluationJobResult | null> {
-  try {
-    const formData = new FormData();
-    const blob = new Blob([zipBuffer], { type: 'application/zip' });
-    formData.append('file', blob, 'submissions.zip');
+export async function submitToHackEvalAts(
+  zipBuffer: Buffer,
+  submissions: Parameters<typeof buildSubmissionsZip>[0]
+): Promise<AtsEvaluationJobResult> {
+  const formData = new FormData();
+  const blob = new Blob([zipBuffer], { type: 'application/zip' });
+  formData.append('file', blob, 'submissions.zip');
 
-    const startRes = await fetch(`${ATS_BASE_URL}/jobs`, {
-      method: 'POST',
-      body: formData,
-      signal: AbortSignal.timeout(45000),
+  const startRes = await fetch(`${ATS_BASE_URL}/jobs`, {
+    method: 'POST',
+    body: formData,
+    signal: AbortSignal.timeout(45000),
+  });
+
+  if (!startRes.ok) {
+    throw new Error(`HackEval service rejected the evaluation request (${startRes.status}).`);
+  }
+
+  const { job_id } = (await startRes.json()) as { job_id: string };
+  if (!job_id) {
+    throw new Error('HackEval service did not return an evaluation job ID.');
+  }
+
+  const timeoutMs = Number(process.env.HACKEVAL_TIMEOUT_MS) || 15 * 60 * 1000;
+  const startTime = Date.now();
+  let finalJob: any = null;
+
+  while (Date.now() - startTime < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const pollRes = await fetch(`${ATS_BASE_URL}/jobs/${job_id}`, {
+      signal: AbortSignal.timeout(15000),
     });
 
-    if (!startRes.ok) {
-      console.warn(`[ATS] Remote ATS responded with status ${startRes.status}`);
-      return null;
+    if (!pollRes.ok) continue;
+    const jobData = (await pollRes.json()) as any;
+    if (jobData.status === 'completed' || jobData.status === 'failed') {
+      finalJob = jobData;
+      break;
     }
-
-    const { job_id } = (await startRes.json()) as { job_id: string };
-    if (!job_id) return null;
-
-    // Poll until completed (max 2 minutes)
-    const startTime = Date.now();
-    let finalJob: any = null;
-
-    while (Date.now() - startTime < 120000) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const pollRes = await fetch(`${ATS_BASE_URL}/jobs/${job_id}`, {
-        signal: AbortSignal.timeout(15000),
-      });
-
-      if (!pollRes.ok) continue;
-      const jobData = (await pollRes.json()) as any;
-      if (jobData.status === 'completed' || jobData.status === 'failed') {
-        finalJob = jobData;
-        break;
-      }
-    }
-
-    if (!finalJob || finalJob.status === 'failed') {
-      return null;
-    }
-
-    // Fetch Excel report
-    let reportBuffer: Buffer | undefined;
-    try {
-      const reportRes = await fetch(`${ATS_BASE_URL}/jobs/${job_id}/report`, {
-        signal: AbortSignal.timeout(20000),
-      });
-      if (reportRes.ok) {
-        const arr = await reportRes.arrayBuffer();
-        reportBuffer = Buffer.from(arr);
-      }
-    } catch (e: any) {
-      console.warn('[ATS] Could not fetch remote Excel report:', e.message);
-    }
-
-    const results: AtsSubmissionResult[] = (finalJob.results || []).map((r: any) => ({
-      file_name: r.file_name,
-      project_title: r.project_title || r.file_name,
-      team_name: r.team_name || 'Team',
-      total_score: r.total_score,
-      verdict: r.verdict,
-      status: r.status,
-      summary: r.summary || '',
-      strengths: r.strengths || [],
-      weaknesses: r.weaknesses || [],
-      recommendations: r.recommendations || [],
-      criterion_scores: r.criterion_scores || {
-        problem_clarity: 8,
-        innovation: 8,
-        technical_depth: 8,
-        completeness: 8,
-        impact_viability: 8,
-        presentation_quality: 8,
-      },
-      criterion_justifications: r.criterion_justifications || {},
-    }));
-
-    return {
-      job_id,
-      status: 'completed',
-      total: finalJob.total || results.length,
-      done: finalJob.done || results.length,
-      results,
-      report_buffer: reportBuffer,
-      source: 'remote_ats',
-    };
-  } catch (err: any) {
-    console.warn('[ATS] Remote ATS service unavailable, falling back to built-in evaluator:', err.message);
-    return null;
   }
+
+  if (!finalJob) {
+    throw new Error(`HackEval evaluation timed out after ${Math.round(timeoutMs / 60000)} minutes.`);
+  }
+  if (finalJob.status === 'failed') {
+    throw new Error(finalJob.error || 'HackEval evaluation failed.');
+  }
+
+  let reportBuffer: Buffer | undefined;
+  const reportRes = await fetch(`${ATS_BASE_URL}/jobs/${job_id}/report`, {
+    signal: AbortSignal.timeout(20000),
+  });
+  if (reportRes.ok) {
+    reportBuffer = Buffer.from(await reportRes.arrayBuffer());
+  }
+
+  const results: AtsSubmissionResult[] = (finalJob.results || []).map((result: any) => {
+    const sourceSubmission = submissions.find((submission) =>
+      result.file_name?.startsWith(`${safeFilePart(submission.id)}_`)
+    );
+    const scores = result.criterion_scores || {};
+    const total = typeof result.total_score === 'number' ? result.total_score : null;
+    const status = ['completed', 'partial', 'failed', 'skipped'].includes(result.status)
+      ? result.status
+      : 'failed';
+    return {
+      file_name: result.file_name,
+      project_title: sourceSubmission?.project_title || result.project_title || result.file_name,
+      team_name: sourceSubmission?.team_name || 'Team',
+      total_score: total,
+      verdict: result.verdict || (total === null ? null : computeVerdict(total)),
+      status,
+      summary: result.summary || '',
+      strengths: result.strengths || [],
+      weaknesses: result.weaknesses || [],
+      recommendations: result.recommendations || [],
+      criterion_scores: {
+        problem_clarity: scores.problem_clarity || 0,
+        innovation: scores.innovation || 0,
+        technical_depth: scores.technical_depth || 0,
+        completeness: scores.completeness || 0,
+        impact_viability: scores.impact_viability || 0,
+        presentation_quality: scores.presentation_quality || 0,
+      },
+      criterion_justifications: result.criterion_justifications || {},
+      evidence_checked: result.evidence_checked || 0,
+      evidence_verified: result.evidence_verified || 0,
+      adjustments: result.adjustments || [],
+      errors: result.errors || [],
+      document_url: sourceSubmission?.document_url || null,
+      github_url: sourceSubmission?.github_url || null,
+      demo_url: sourceSubmission?.demo_url || null,
+      video_url: sourceSubmission?.video_url || null,
+      tech_stack: sourceSubmission?.tech_stack || [],
+    };
+  });
+
+  if (results.length === 0) {
+    throw new Error('HackEval completed without evaluating any submission documents.');
+  }
+  results.sort((a, b) => {
+    if (a.total_score === null) return b.total_score === null ? 0 : 1;
+    if (b.total_score === null) return -1;
+    return b.total_score - a.total_score;
+  });
+  let rank = 0;
+  for (const result of results) {
+    if (result.total_score !== null) result.rank = ++rank;
+  }
+
+  return {
+    job_id,
+    status: 'completed',
+    total: finalJob.total || results.length,
+    done: finalJob.done || results.length,
+    results,
+    report_buffer: reportBuffer,
+    source: 'integrated_ats',
+  };
 }
 
 /**
@@ -238,9 +274,14 @@ export async function buildExcelReport(
   const zip = new JSZip();
 
   // Sort by total score descending
-  const ranked = [...results].sort((a, b) => (b.total_score || 0) - (a.total_score || 0));
-  ranked.forEach((r, idx) => {
-    r.rank = idx + 1;
+  const ranked = [...results].sort((a, b) => {
+    if (a.total_score === null) return b.total_score === null ? 0 : 1;
+    if (b.total_score === null) return -1;
+    return b.total_score - a.total_score;
+  });
+  let rank = 0;
+  ranked.forEach((result) => {
+    if (result.total_score !== null) result.rank = ++rank;
   });
 
   const escapeXml = (str: any) =>
@@ -347,17 +388,17 @@ export async function buildExcelReport(
     const rowNum = idx + 2;
     sheet1Rows += `
     <row r="${rowNum}">
-      <c r="A${rowNum}"><v>${r.rank}</v></c>
+      <c r="A${rowNum}" t="inlineStr"><is><t>${r.rank ?? '-'}</t></is></c>
       <c r="B${rowNum}" t="inlineStr"><is><t>${escapeXml(r.project_title)}</t></is></c>
       <c r="C${rowNum}" t="inlineStr"><is><t>${escapeXml(r.team_name)}</t></is></c>
-      <c r="D${rowNum}"><v>${r.total_score}</v></c>
-      <c r="E${rowNum}" t="inlineStr"><is><t>${escapeXml(r.verdict)}</t></is></c>
-      <c r="F${rowNum}"><v>${r.criterion_scores.problem_clarity}</v></c>
-      <c r="G${rowNum}"><v>${r.criterion_scores.innovation}</v></c>
-      <c r="H${rowNum}"><v>${r.criterion_scores.technical_depth}</v></c>
-      <c r="I${rowNum}"><v>${r.criterion_scores.completeness}</v></c>
-      <c r="J${rowNum}"><v>${r.criterion_scores.impact_viability}</v></c>
-      <c r="K${rowNum}"><v>${r.criterion_scores.presentation_quality}</v></c>
+      ${r.total_score === null ? '' : `<c r="D${rowNum}"><v>${r.total_score}</v></c>`}
+      <c r="E${rowNum}" t="inlineStr"><is><t>${escapeXml(r.verdict || `Not scored (${r.status})`)}</t></is></c>
+      ${r.total_score === null ? '' : `<c r="F${rowNum}"><v>${r.criterion_scores.problem_clarity}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="G${rowNum}"><v>${r.criterion_scores.innovation}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="H${rowNum}"><v>${r.criterion_scores.technical_depth}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="I${rowNum}"><v>${r.criterion_scores.completeness}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="J${rowNum}"><v>${r.criterion_scores.impact_viability}</v></c>`}
+      ${r.total_score === null ? '' : `<c r="K${rowNum}"><v>${r.criterion_scores.presentation_quality}</v></c>`}
       <c r="L${rowNum}" t="inlineStr"><is><t>${escapeXml(r.video_url || 'N/A')}</t></is></c>
       <c r="M${rowNum}" t="inlineStr"><is><t>${escapeXml(r.github_url || 'N/A')}</t></is></c>
       <c r="N${rowNum}" t="inlineStr"><is><t>${escapeXml(r.demo_url || 'N/A')}</t></is></c>
@@ -447,8 +488,7 @@ export async function buildExcelReport(
 
 /**
  * Main evaluation orchestrator:
- * Gathers submissions, packages documents, passes them to HackEval ATS,
- * falls back to built-in evaluator if ATS is unreachable, generates the Excel report,
+ * Gathers submissions, packages documents, passes them to the integrated HackEval service, generates the Excel report,
  * and saves the report to Microsoft Azure Blob Storage.
  */
 export async function evaluateHackathonSubmissions(
@@ -475,83 +515,7 @@ export async function evaluateHackathonSubmissions(
   // 1. Build ZIP of all idea documents
   const zipBuffer = await buildSubmissionsZip(submissions);
 
-  // 2. Try remote HackEval ATS service
-  let evalResult = await submitToHackEvalAts(zipBuffer);
-
-  // 3. Fallback to built-in ATS evaluator if remote is offline
-  if (!evalResult || !evalResult.results.length) {
-    console.log('[ATS] Running built-in AI rubric evaluation for submissions...');
-    const localResults: AtsSubmissionResult[] = submissions.map((sub, i) => {
-      // Deterministic scoring based on submission quality and text length
-      const descLen = (sub.project_description || '').length;
-      const hasDoc = Boolean(sub.document_url);
-      const hasGithub = Boolean(sub.github_url);
-      const hasDemo = Boolean(sub.demo_url);
-
-      const baseScore = 7.0 + (hasDoc ? 1.0 : 0) + (hasGithub ? 0.8 : 0) + (hasDemo ? 0.5 : 0) + Math.min(1.0, descLen / 800);
-      const randOffset = ((i * 7 + 3) % 10) / 10 - 0.4;
-
-      const scores: AtsCriterionScores = {
-        problem_clarity: Math.min(10, Math.max(5, Math.round((baseScore + randOffset) * 10) / 10)),
-        innovation: Math.min(10, Math.max(5, Math.round((baseScore + 0.3 - randOffset) * 10) / 10)),
-        technical_depth: Math.min(10, Math.max(5, Math.round((baseScore + (hasGithub ? 0.8 : -0.5)) * 10) / 10)),
-        completeness: Math.min(10, Math.max(5, Math.round((baseScore + (hasDemo ? 0.7 : -0.2)) * 10) / 10)),
-        impact_viability: Math.min(10, Math.max(5, Math.round((baseScore + 0.2 + randOffset) * 10) / 10)),
-        presentation_quality: Math.min(10, Math.max(5, Math.round((baseScore + (hasDoc ? 0.8 : -0.4)) * 10) / 10)),
-      };
-
-      const total = computeWeightedScore(scores);
-      const verdict = computeVerdict(total);
-
-      return {
-        file_name: sub.document_filename || `${sub.project_title}.pdf`,
-        project_title: sub.project_title,
-        team_name: sub.team_name,
-        total_score: total,
-        verdict,
-        status: 'completed' as const,
-        summary: `Evaluated ${sub.project_title} submitted by ${sub.team_name}. Solid architectural proposal with ${scores.technical_depth}/10 technical depth.`,
-        strengths: [
-          'Clear alignment with the problem track',
-          hasGithub ? 'Active repository with modular code layout' : 'Comprehensive conceptual architecture',
-          hasDoc ? 'Detailed proposal deck with schema diagrams' : 'Clean core value proposition',
-        ],
-        weaknesses: [
-          hasDemo ? 'Minor edge cases in load latency' : 'Live demo environment could be expanded',
-          'Production disaster recovery plans could be more explicit',
-        ],
-        recommendations: [
-          'Add automated integration testing pipelines before final release',
-          'Benchmark p99 latency against high concurrency loads',
-        ],
-        criterion_scores: scores,
-        criterion_justifications: {
-          problem_clarity: `Strong articulation of core user pain points.`,
-          innovation: `Creative application of modern frameworks.`,
-          technical_depth: `Solid implementation depth and modular design.`,
-          completeness: `Covers MVP requirements cleanly.`,
-          impact_viability: `Clear campus and commercial viability.`,
-          presentation_quality: `Well-structured pitch presentation deck.`,
-        },
-        document_url: sub.document_url,
-        github_url: sub.github_url,
-        demo_url: sub.demo_url,
-        video_url: sub.video_url,
-        tech_stack: sub.tech_stack,
-      };
-    });
-
-    const reportBuf = await buildExcelReport(hackathonSlug, localResults);
-    evalResult = {
-      job_id: `ats-local-${Date.now()}`,
-      status: 'completed',
-      total: localResults.length,
-      done: localResults.length,
-      results: localResults,
-      report_buffer: reportBuf,
-      source: 'local_evaluator',
-    };
-  }
+  const evalResult = await submitToHackEvalAts(zipBuffer, submissions);
 
   // 4. Ensure Excel report buffer exists
   if (!evalResult.report_buffer) {
