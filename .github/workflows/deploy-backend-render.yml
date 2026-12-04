@@ -1,0 +1,137 @@
+name: Verify and Deploy Backend to Render
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'Hackathon-ATS/**'
+      - 'frontend/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'frontend/package-lock.json'
+      - 'backend/package-lock.json'
+      - '.github/workflows/deploy-backend-render.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'Hackathon-ATS/**'
+      - 'frontend/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'frontend/package-lock.json'
+      - 'backend/package-lock.json'
+      - '.github/workflows/deploy-backend-render.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-backend-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: Hackathon-ATS/requirements-dev.txt
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Install backend dependencies
+        run: npm install --prefix backend
+
+      - name: Install HackEval dependencies
+        run: python -m pip install -r Hackathon-ATS/requirements-dev.txt
+
+      - name: Test HackEval
+        working-directory: Hackathon-ATS
+        run: python -m pytest -q
+
+      - name: Run production checks
+        run: npm run production-check
+
+      - name: Run frontend unit tests
+        run: npm run test:unit
+
+      - name: Run backend unit tests
+        run: npm run test:backend-unit
+
+      - name: Start production servers and run security tests
+        run: |
+          NODE_ENV=test PORT=4000 FRONTEND_URL=http://localhost:3000 \
+            node backend/dist/server.js > /tmp/campuscoder-backend.log 2>&1 &
+          backend_pid=$!
+
+          NODE_ENV=production PORT=3000 BACKEND_INTERNAL_URL=http://localhost:4000 \
+            node frontend/.next/standalone/server.js > /tmp/campuscoder-frontend.log 2>&1 &
+          frontend_pid=$!
+
+          trap 'kill "$backend_pid" "$frontend_pid" 2>/dev/null || true' EXIT
+
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:4000/health >/dev/null \
+              && curl --fail --silent http://localhost:3000/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/campuscoder-backend.log
+            cat /tmp/campuscoder-frontend.log
+            exit 1
+          fi
+
+          BACKEND_URL=http://localhost:4000 \
+          FRONTEND_URL=http://localhost:3000 \
+            npm run test:security
+
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deployment
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_BACKEND_SERVICE_ID: ${{ secrets.RENDER_BACKEND_SERVICE_ID }}
+        run: |
+          if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_BACKEND_SERVICE_ID" ]; then
+            echo "Configure RENDER_API_KEY and RENDER_BACKEND_SERVICE_ID in GitHub Actions secrets."
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer ${RENDER_API_KEY}" \
+            --header "Accept: application/json" \
+            "https://api.render.com/v1/services/${RENDER_BACKEND_SERVICE_ID}/deploys"
