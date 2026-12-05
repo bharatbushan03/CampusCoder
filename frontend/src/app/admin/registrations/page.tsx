@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { FlipBannerCard } from '@/components/ui/FlipBannerCard';
 import { 
   Calendar, CheckCircle2, AlertTriangle, Search, 
   Filter, Download, Eye, Trash2, X, ArrowLeft, Mail, Phone, 
@@ -820,28 +821,12 @@ function collegeSummary(campus: CampusCard) {
 
 function CollegeBannerCard({ campus, onOpen }: { campus: CampusCard; onOpen: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group relative h-56 w-full overflow-hidden rounded-2xl border border-slate-800 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
-    >
-      {campus.bannerUrl ? (
-        <img src={campus.bannerUrl} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
-      ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.28),transparent_42%),radial-gradient(circle_at_85%_80%,rgba(16,185,129,0.35),transparent_40%),linear-gradient(145deg,#0c1726,#102033_40%,#12352a)]" />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#070b14] via-[#070b14]/25 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 p-5">
-        <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">College</p>
-        <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-white">{campus.name}</h2>
-      </div>
-      <div className="absolute inset-0 flex flex-col justify-end bg-[#070b14]/88 p-5 opacity-0 transition duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
-        <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">College</p>
-        <h2 className="mt-1 text-2xl font-extrabold text-white">{campus.name}</h2>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-300">{collegeSummary(campus)}</p>
-        <span className="mt-3 text-xs font-semibold text-emerald-300">Open students, organizers, and admins</span>
-      </div>
-    </button>
+    <FlipBannerCard name={campus.name} bannerUrl={campus.bannerUrl} onClick={onOpen} className="h-56">
+      <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">College</p>
+      <h2 className="mt-1 text-2xl font-extrabold text-white">{campus.name}</h2>
+      <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-slate-300">{collegeSummary(campus)}</p>
+      <span className="mt-auto pt-3 text-xs font-semibold text-emerald-300">Open students, organizers, and admins</span>
+    </FlipBannerCard>
   );
 }
 

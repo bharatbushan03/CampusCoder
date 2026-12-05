@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, LogOut, Menu, X, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { adminNavGroups, organizerNavGroups } from './nav';
 
@@ -137,26 +137,7 @@ export default function AdminSidebar({ role }: AdminSidebarProps) {
           ))}
         </nav>
 
-        <div className="space-y-1 p-3">
-          <div className={`rounded-2xl border border-white/[0.05] bg-white/[0.02] ${collapsed ? 'flex justify-center p-2' : 'px-3 py-3'}`}>
-            <div className={`flex items-center ${collapsed ? '' : 'gap-2.5'}`}>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
-                <Zap className="size-4" />
-              </span>
-              {!collapsed && (
-                <span>
-                  <span className="block text-xs font-semibold text-white">v1.0.0</span>
-                  <span className="block text-[11px] text-slate-500">{isOrganizer ? 'Chapter Console' : 'CampusCoder Admin'}</span>
-                </span>
-              )}
-            </div>
-            {!collapsed && (
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-400">
-                <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-                Online
-              </p>
-            )}
-          </div>
+        <div className="p-3">
           <button
             type="button"
             onClick={handleSignOut}

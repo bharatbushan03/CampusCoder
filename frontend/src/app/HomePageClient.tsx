@@ -16,6 +16,7 @@ import {
   Trophy,
   UsersRound,
 } from 'lucide-react';
+import { FlipBannerCard } from '@/components/ui/FlipBannerCard';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { Community } from '@/lib/communityDirectory';
@@ -239,6 +240,7 @@ function PreviewCard({
   pendingLabel,
   children,
   action,
+  flip = false,
 }: {
   href: string;
   name: string;
@@ -246,7 +248,19 @@ function PreviewCard({
   pendingLabel?: string;
   children: React.ReactNode;
   action?: React.ReactNode;
+  flip?: boolean;
 }) {
+  if (flip) {
+    return (
+      <FlipBannerCard href={href} name={name} bannerUrl={banner} className="h-80">
+        {children}
+        <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-semibold text-emerald-300">
+          Open <ArrowRight className="size-3.5" />
+        </span>
+      </FlipBannerCard>
+    );
+  }
+
   return (
     <article title={name} className="group flex h-full min-h-80 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1424] transition-colors hover:border-emerald-400/35">
       <div className="relative h-36 shrink-0">
@@ -448,6 +462,7 @@ export default function HomePage() {
                   href={`/communities/${encodeURIComponent(community.slug)}`}
                   name={community.name}
                   banner={community.banner_url}
+                  flip
                 >
                   <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
                     {community.college || 'Campus'} · {community.category || 'Community'}
@@ -483,6 +498,7 @@ export default function HomePage() {
                       href={`/events/${event.slug}`}
                       name={event.title}
                       banner={event.banner_url || event.club?.banner_url}
+                      flip
                     >
                       <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
                         {formatEventDate(event.date)} · {event.mode || 'Campus'}

@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
 import { ArrowRight, Building2, MapPin, Search } from 'lucide-react';
+import { FlipBannerCard } from '@/components/ui/FlipBannerCard';
 import { Card } from '@/components/ui/Card';
 import { CampusCoderLoader } from '@/components/ui/CampusCoderLoader';
 import { api } from '@/lib/api';
@@ -17,6 +16,9 @@ import {
 
 export default function CommunitiesPage() {
   const { profile, loading: authLoading } = useAuth();
+  const role = profile?.role;
+  const clubId = profile?.club_id;
+  const college = profile?.college;
   const [communities, setCommunities] = useState<Community[]>([]);
   const [campuses, setCampuses] = useState<string[]>([]);
   const [selectedCampus, setSelectedCampus] = useState('');
@@ -35,10 +37,10 @@ export default function CommunitiesPage() {
       .then(({ clubs }) => {
         if (cancelled) return;
         const activeCommunities = clubs || [];
-        const campusOptions = getCommunityCampuses(activeCommunities, profile?.college);
+        const campusOptions = getCommunityCampuses(activeCommunities, college);
         setCommunities(activeCommunities);
         setCampuses(campusOptions);
-        setSelectedCampus(getDefaultCampus(campusOptions, profile?.college));
+        setSelectedCampus(getDefaultCampus(campusOptions, college));
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -52,22 +54,22 @@ export default function CommunitiesPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, profile?.college]);
+  }, [authLoading, college]);
 
   const visibleCommunities = useMemo(() => {
-    if (profile?.role === 'organizer') {
-      return communities.filter((community) => community.id === profile.club_id);
+    if (role === 'organizer') {
+      return communities.filter((community) => community.id === clubId);
     }
-    if (profile?.role === 'student') {
-      return getCommunitiesForCampus(communities, profile.college || 'MIET');
+    if (role === 'student') {
+      return getCommunitiesForCampus(communities, college || 'MIET');
     }
     return communities;
-  }, [communities, profile?.role, profile?.club_id, profile?.college]);
+  }, [communities, role, clubId, college]);
   const campusCommunities = useMemo(
-    () => profile?.role === 'organizer' || profile?.role === 'student'
+    () => role === 'organizer' || role === 'student'
       ? visibleCommunities
       : getCommunitiesForCampus(visibleCommunities, selectedCampus),
-    [visibleCommunities, selectedCampus, profile?.role]
+    [visibleCommunities, selectedCampus, role]
   );
   const filteredCommunities = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -82,7 +84,7 @@ export default function CommunitiesPage() {
     return <CampusCoderLoader fullPage text="Loading communities" />;
   }
 
-  const campusIsLocked = profile?.role === 'student' || profile?.role === 'organizer';
+  const campusIsLocked = role === 'student' || role === 'organizer';
 
   return (
     <div className="min-h-screen">
@@ -134,50 +136,23 @@ export default function CommunitiesPage() {
         ) : filteredCommunities.length ? (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredCommunities.map((community) => (
-              <Link
+              <FlipBannerCard
                 key={community.id}
                 href={`/communities/${encodeURIComponent(community.slug)}`}
-                aria-label={`View ${community.name} community and events`}
-                className="group flex h-full flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1424] transition-colors hover:border-emerald-400/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-400"
+                name={community.name}
+                bannerUrl={community.banner_url}
               >
-                <div className="relative h-44 w-full overflow-hidden bg-[#10192b]">
-                  {community.banner_url ? (
-                    <Image
-                      src={community.banner_url}
-                      alt={`${community.name} banner`}
-                      fill
-                      unoptimized
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                      className="object-contain p-4 transition-transform duration-500 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.28),transparent_55%),linear-gradient(160deg,#122033,#0b1220)]" />
-                  )}
-                  <span className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/50 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.14em] text-white backdrop-blur-sm">
-                    {community.category || 'Campus community'}
-                  </span>
-                  {community.logo_url && (
-                    <span className="absolute bottom-3 right-3 size-11 overflow-hidden rounded-xl border border-white/20 bg-black/40">
-                      <Image src={community.logo_url} alt="" width={44} height={44} unoptimized className="size-full object-cover" />
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-1 flex-col p-5">
-                  <h2 className="text-xl font-bold text-white">{community.name}</h2>
-                  <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-400">
-                    {community.description || 'Explore events and activities from this campus community.'}
-                  </p>
-                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs">
-                    <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-400">
-                      <MapPin className="size-3.5 shrink-0 text-emerald-400" />
-                      <span className="truncate">{community.college || selectedCampus}</span>
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald-300">
-                      Explore <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                </div>
-              </Link>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                  {community.college || selectedCampus} · {community.category || 'Community'}
+                </p>
+                <h2 className="mt-2 text-xl font-bold text-white">{community.name}</h2>
+                <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-slate-300">
+                  {community.description || 'Explore events and activities from this campus community.'}
+                </p>
+                <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-semibold text-emerald-300">
+                  Explore <ArrowRight className="size-3.5" />
+                </span>
+              </FlipBannerCard>
             ))}
           </div>
         ) : (

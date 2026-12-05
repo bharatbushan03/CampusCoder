@@ -14,6 +14,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { FlipBannerCard } from '@/components/ui/FlipBannerCard';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { SkeletonCard } from '@/components/ui/Skeleton';
@@ -30,6 +31,7 @@ type EventRow = {
   status: string;
   mode: string;
   date: string;
+  banner_url?: string | null;
   start_time?: string | null;
   end_time?: string | null;
   registration_deadline?: string | null;
@@ -42,6 +44,7 @@ type EventRow = {
     name: string;
     slug: string;
     category?: string;
+    banner_url?: string | null;
   };
 };
 
@@ -350,84 +353,38 @@ export default function EventsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
             {filteredEvents.map((ev, index) => (
               <AnimatedSection key={ev.id} delay={index * 0.05} className="h-full">
-                <Card hoverEffect className="p-0 overflow-hidden h-full flex flex-col">
-                  {/* Top accent bar based on status */}
-                  <div className={`h-1 shrink-0 ${
-                    ev.status === 'published' ? 'bg-emerald-500/60' :
-                    ev.status === 'completed' ? 'bg-slate-600/40' :
-                    'bg-red-500/40'
-                  }`} />
-
-                  <div className="p-5 md:p-6 flex flex-col flex-1 gap-4">
-                    {/* Badge row */}
-                    <div className="flex items-start justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Badge variant="default">
-                          {ev.event_type.replace('_', ' ')}
-                        </Badge>
-                        {ev.club?.name && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-mono text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-md">
-                            <Shield className="size-2.5" />
-                            {ev.club.name}
-                          </span>
-                        )}
-                      </div>
-                      <Badge variant={getStatusVariant(ev.status)}>
-                        {getStatusLabel(ev.status)}
-                      </Badge>
-                    </div>
-
-                    {/* Date block */}
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <CalendarDays className="size-4 text-slate-600 shrink-0" />
-                      <span className="font-medium text-slate-300">{ev.date ? ev.date : 'TBC'}</span>
-                    </div>
-
-                    {/* Title + Description */}
-                    <div className="space-y-2 flex-1">
-                      <h3 className="text-base font-semibold text-slate-50 leading-snug">
-                        <Link href={`/events/${ev.slug}`} className="hover:text-emerald-400 transition-colors">
-                          {ev.title}
-                        </Link>
-                      </h3>
-                      <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
-                        {ev.short_description || 'No description available.'}
-                      </p>
-                    </div>
-
-                    {/* Meta row */}
-                    <div className="space-y-1.5 text-xs text-slate-500">
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="size-3.5 text-slate-600" />
-                        {ev.start_time ? `${ev.start_time} – ${ev.end_time || ''}` : EVENT_TIME_LABEL}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <MapPin className="size-3.5 text-slate-600" />
-                        {ev.mode}
-                      </div>
-{ev.registration_deadline && (
-                          <div className="flex items-center gap-1.5">
-                            <AlertCircle className="size-3.5 text-slate-600" />
-                            Register by {ev.registration_deadline}
-                          </div>
-                        )}
-                    </div>
-
-                    {/* CTA */}
-                    <div className="pt-3 border-t border-slate-800/60 mt-auto flex items-center gap-2">
-                      <Link href={`/events/${ev.slug}`} className="flex-1">
-                        <Button
-                          variant={ev.status === 'published' ? 'primary' : 'outline'}
-                          size="sm"
-                          className="w-full text-xs font-mono"
-                        >
-                          {ev.status === 'published' ? 'Register now' : 'View details'}
-                        </Button>
-                      </Link>
-
-                    </div>
+                <FlipBannerCard
+                  href={`/events/${ev.slug}`}
+                  name={ev.title}
+                  bannerUrl={ev.banner_url || ev.club?.banner_url}
+                  className="h-80"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                      {ev.event_type.replace('_', ' ')}
+                      {ev.club?.name ? ` · ${ev.club.name}` : ''}
+                    </p>
+                    <Badge variant={getStatusVariant(ev.status)}>{getStatusLabel(ev.status)}</Badge>
                   </div>
-                </Card>
+                  <h3 className="mt-2 line-clamp-2 text-lg font-semibold text-white">{ev.title}</h3>
+                  <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-300">
+                    {ev.short_description || 'No description available.'}
+                  </p>
+                  <div className="mt-3 space-y-1.5 text-xs text-slate-400">
+                    <p className="flex items-center gap-1.5">
+                      <CalendarDays className="size-3.5 text-emerald-400" />
+                      {ev.date || 'TBC'}
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <MapPin className="size-3.5 text-emerald-400" />
+                      {ev.mode}
+                    </p>
+                  </div>
+                  <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-semibold text-emerald-300">
+                    {ev.status === 'published' ? 'Register now' : 'View details'}
+                    <ChevronRight className="size-3.5" />
+                  </span>
+                </FlipBannerCard>
               </AnimatedSection>
             ))}
           </div>
