@@ -94,10 +94,14 @@ export function getUserAccessToken(req: AuthedRequest) {
 }
 
 async function loadUser(req: AuthedRequest, res: Response) {
-  const supabase = createAnonClient();
-
   const accessToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
   const refreshToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+
+  if (!accessToken && !refreshToken) {
+    return null;
+  }
+
+  const supabase = createAnonClient();
 
   if (!accessToken) {
     if (refreshToken) {
