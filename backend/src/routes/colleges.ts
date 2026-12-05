@@ -60,6 +60,8 @@ router.get('/overview', requireAuth, requireRole('admin'), async (_req: AuthedRe
       const matchedProfiles = profiles.filter(p => (((p as any).college || DEFAULT_COLLEGE).trim().toUpperCase() === norm));
       const studentsCount = matchedProfiles.filter(p => p.role === 'student').length;
       const organizersCount = matchedProfiles.filter(p => p.role === 'organizer').length;
+      const adminsCount = matchedProfiles.filter(p => p.role === 'admin').length;
+      const bannerUrl = matchedClubs.find((club) => club.banner_url)?.banner_url || null;
 
       return {
         name: collegeName,
@@ -67,6 +69,8 @@ router.get('/overview', requireAuth, requireRole('admin'), async (_req: AuthedRe
         eventsCount: matchedEvents.length,
         studentsCount,
         organizersCount,
+        adminsCount,
+        bannerUrl,
         clubs: matchedClubs,
       };
     });

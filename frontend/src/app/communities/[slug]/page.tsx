@@ -103,8 +103,9 @@ export default function CommunityEventsPage() {
     );
   }
 
-  const belongsToAnotherCampus = (profile?.role === 'student' || profile?.role === 'organizer') &&
+  const belongsToAnotherCampus = profile?.role === 'student' &&
     normalizeCampusName(profile?.college) !== normalizeCampusName(community.college);
+  const blockedOtherClub = profile?.role === 'organizer' && community.id !== profile.club_id;
 
   return (
     <div className="mx-auto min-h-screen w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8 md:py-16">
@@ -131,18 +132,24 @@ export default function CommunityEventsPage() {
 
       <div className="mb-5 flex items-center justify-between border-b border-slate-800 pb-4">
         <h2 className="text-xl font-semibold text-white">Community events</h2>
-        {!belongsToAnotherCampus && (
+        {!belongsToAnotherCampus && !blockedOtherClub && (
           <span className="text-xs text-slate-500">{events.length} {events.length === 1 ? 'event' : 'events'}</span>
         )}
       </div>
 
-      {belongsToAnotherCampus ? (
+      {belongsToAnotherCampus || blockedOtherClub ? (
         <Card className="p-8">
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-400" />
             <div>
-              <h3 className="font-semibold text-slate-100">This community is on another campus</h3>
-              <p className="mt-1 text-sm text-slate-400">Your account can view events organized on your campus.</p>
+              <h3 className="font-semibold text-slate-100">
+                {blockedOtherClub ? 'This club is outside your access' : 'This community is on another campus'}
+              </h3>
+              <p className="mt-1 text-sm text-slate-400">
+                {blockedOtherClub
+                  ? 'Organizers can view their own club, not the other clubs on the same campus.'
+                  : 'Your account can view communities, events, and projects from your campus.'}
+              </p>
               <Link href="/communities" className="mt-4 inline-flex items-center gap-1 text-sm text-emerald-400 hover:text-emerald-300">
                 Browse your campus communities <ArrowRight className="size-4" />
               </Link>

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Router, type Response, type Request } from 'express';
 import { z } from 'zod';
-import { requireAuth, type AuthedRequest } from '../middleware/auth';
+import { getOptionalSession, requireAuth, type AuthedRequest } from '../middleware/auth';
+import { canViewProject } from '../lib/campusScope';
 import { createAdminClient } from '../utils/supabase/admin';
 import { getAdminEmail, sendAppEmail } from '../lib/email';
 import { ProjectSubmissionNotificationEmail } from '../components/emails/ProjectSubmissionNotification';
@@ -61,8 +62,11 @@ function mapDbRowToProject(row: any): ShowcaseProject {
 }
 
 // GET /api/showcase/projects - List all approved projects (Cached for 60s)
-router.get('/projects', cacheRoute(60, ['showcase'], 30), async (_req: Request, res: Response) => {
+router.get('/projects', cacheRoute(60, ['showcase'], 30), async (req: Request, res: Response) => {
   try {
+    const { profile } = await getOptionalSession(req as AuthedRequest, res);
+    const visible = (rows: any[]) => rows.map(mapDbRowToProject).filter((project) => canViewProject(profile, project));
+
     // 1. Try Azure Database first if configured & healthy
     const azureRows = await queryAzure(`
       SELECT * FROM public.showcase_projects
@@ -73,7 +77,7 @@ router.get('/projects', cacheRoute(60, ['showcase'], 30), async (_req: Request, 
     if (azureRows !== null && azureRows.length > 0) {
       return res.json({
         ok: true,
-        projects: azureRows.map(mapDbRowToProject),
+        projects: visible(azureRows),
         source: 'azure',
       });
     }
@@ -95,7 +99,7 @@ router.get('/projects', cacheRoute(60, ['showcase'], 30), async (_req: Request, 
       });
     }
 
-    const projects = (data || []).map(mapDbRowToProject);
+    const projects = visible(data || []);
     return res.json({
       ok: true,
       projects,

@@ -7,6 +7,7 @@ import { sendRegistrationEmails } from '../lib/registrationEmails';
 import { cacheRoute, appCache } from '../lib/cache';
 import { registrationRateLimiter } from '../middleware/rateLimit';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
+import { canViewEvent } from '../lib/campusScope';
 
 const router = Router();
 
@@ -49,7 +50,14 @@ router.get('/', cacheRoute(60, ['events'], 30), async (req: Request, res: Respon
   const clubsMap = new Map(allClubs.map(c => [c.id, c]));
   const defaultClub = getDefaultClub();
 
-  let events = (data || []).map((ev: any) => {
+  // Students see only their campus. Organizers see only their own club.
+  // Admins see every campus. Anonymous visitors can still pass ?college=.
+  let events = (data || []).filter((ev: any) => canViewEvent(profile, ev));
+  if ((!profile || profile.role === 'admin') && collegeParam && collegeParam !== 'all') {
+    events = events.filter((ev: any) => matchesCollege(ev.college, collegeParam));
+  }
+
+  events = events.map((ev: any) => {
     const clubId = ev.club_id || DEFAULT_CLUB_ID;
     return {
       ...ev,
@@ -58,18 +66,6 @@ router.get('/', cacheRoute(60, ['events'], 30), async (req: Request, res: Respon
       club: clubsMap.get(clubId) || defaultClub,
     };
   });
-
-  // College-based scoping:
-  // - Students see ONLY events for their college
-  // - Organizers see events for their college
-  // - Superadmins see all events, with optional ?college= filter
-  // - Anonymous visitors see events filtered by ?college= if given
-  if (profile?.role === 'student' || profile?.role === 'organizer') {
-    const userCollege = profile.college || DEFAULT_COLLEGE;
-    events = events.filter((ev: any) => matchesCollege(ev.college, userCollege));
-  } else if (collegeParam && collegeParam !== 'all') {
-    events = events.filter((ev: any) => matchesCollege(ev.college, collegeParam));
-  }
 
   const clubParam = req.query.club as string | undefined;
   if (clubParam) {
@@ -87,9 +83,9 @@ router.get('/featured', cacheRoute(60, ['events'], 30), async (req: Request, res
   const collegeParam = (req.query.college as string | undefined)?.trim();
   const today = new Date().toISOString().split('T')[0];
 
-  const targetCollege = (profile?.role === 'student' || profile?.role === 'organizer')
-    ? (profile.college || DEFAULT_COLLEGE)
-    : (collegeParam && collegeParam !== 'all' ? collegeParam : null);
+  const targetCollege = (!profile || profile.role === 'admin') && collegeParam && collegeParam !== 'all'
+    ? collegeParam
+    : null;
 
   const [featuredResult, pastResult] = await Promise.all([
     supabase
@@ -109,13 +105,16 @@ router.get('/featured', cacheRoute(60, ['events'], 30), async (req: Request, res
     return res.status(500).json({ ok: false, error: 'Failed to load events' });
   }
 
-  let featured = (featuredResult.data || []).map((ev: any) => ({ ...ev, college: ev.college || DEFAULT_COLLEGE }));
-  let past = (pastResult.data || []).map((ev: any) => ({ ...ev, college: ev.college || DEFAULT_COLLEGE }));
+  let featured = (featuredResult.data || []).filter((ev: any) => canViewEvent(profile, ev));
+  let past = (pastResult.data || []).filter((ev: any) => canViewEvent(profile, ev));
 
   if (targetCollege) {
     featured = featured.filter((ev: any) => matchesCollege(ev.college, targetCollege));
     past = past.filter((ev: any) => matchesCollege(ev.college, targetCollege));
   }
+
+  featured = featured.map((ev: any) => ({ ...ev, college: ev.college || DEFAULT_COLLEGE }));
+  past = past.map((ev: any) => ({ ...ev, college: ev.college || DEFAULT_COLLEGE }));
 
   return res.json({
     ok: true,
@@ -139,18 +138,19 @@ router.get('/archive', cacheRoute(120, ['events'], 60), async (req: Request, res
     return res.status(500).json({ ok: false, error: 'Failed to load archive' });
   }
 
-  let events = (data || []).map((ev: any) => ({
-    ...ev,
-    college: ev.college || DEFAULT_COLLEGE,
-  }));
-
-  const targetCollege = (profile?.role === 'student' || profile?.role === 'organizer')
-    ? (profile.college || DEFAULT_COLLEGE)
-    : (collegeParam && collegeParam !== 'all' ? collegeParam : null);
+  let events: any[] = ((data || []) as any[]).filter((ev) => canViewEvent(profile, ev));
+  const targetCollege = (!profile || profile.role === 'admin') && collegeParam && collegeParam !== 'all'
+    ? collegeParam
+    : null;
 
   if (targetCollege) {
     events = events.filter((ev: any) => matchesCollege(ev.college, targetCollege));
   }
+
+  events = events.map((ev: any) => ({
+    ...ev,
+    college: ev.college || DEFAULT_COLLEGE,
+  }));
 
   return res.json({ ok: true, events });
 });
@@ -171,37 +171,38 @@ router.get('/workshops', cacheRoute(60, ['events'], 30), async (req: Request, re
     return res.status(500).json({ ok: false, error: 'Failed to load workshops' });
   }
 
-  let events = (data || []).map((ev: any) => ({
+  let events = (data || []).filter((ev: any) => canViewEvent(profile, ev));
+  if ((!profile || profile.role === 'admin') && collegeParam && collegeParam !== 'all') {
+    events = events.filter((ev: any) => matchesCollege(ev.college, collegeParam));
+  }
+
+  events = events.map((ev: any) => ({
     ...ev,
     college: ev.college || DEFAULT_COLLEGE,
   }));
 
-  if (profile?.role === 'student' || profile?.role === 'organizer') {
-    const userCollege = profile.college || DEFAULT_COLLEGE;
-    events = events.filter((ev: any) => matchesCollege(ev.college, userCollege));
-  } else if (collegeParam && collegeParam !== 'all') {
-    events = events.filter((ev: any) => matchesCollege(ev.college, collegeParam));
-  }
-
   return res.json({ ok: true, events });
 });
 
-router.get('/options', cacheRoute(60, ['events'], 30), async (_req: Request, res: Response) => {
+router.get('/options', cacheRoute(60, ['events'], 30), async (req: Request, res: Response) => {
   const supabase = createAnonClient();
+  const { profile } = await getOptionalSession(req as AuthedRequest, res);
   const { data, error } = await supabase
     .from('events')
-    .select('id, title, date, start_time, end_time')
+    .select('id, title, date, start_time, end_time, college, club_id')
     .eq('status', 'published')
     .order('date', { ascending: true });
 
   if (error) {
     return res.status(500).json({ ok: false, error: 'Failed to load events' });
   }
-  return res.json({ ok: true, events: data });
+  const events = (data || []).filter((ev) => canViewEvent(profile, ev));
+  return res.json({ ok: true, events });
 });
 
 router.get('/slug/:slug', cacheRoute(60, ['events'], 30), async (req: Request, res: Response) => {
   const supabase = createAnonClient();
+  const { profile } = await getOptionalSession(req as AuthedRequest, res);
   const { data, error } = await supabase
     .from('events')
     .select('*, event_owners (*)')
@@ -216,6 +217,10 @@ router.get('/slug/:slug', cacheRoute(60, ['events'], 30), async (req: Request, r
   const allClubs = await getAllClubs();
   const clubsMap = new Map(allClubs.map(c => [c.id, c]));
   const defaultClub = getDefaultClub();
+  if (!canViewEvent(profile, data as { college?: string | null; club_id?: string | null })) {
+    return res.status(404).json({ ok: false, error: 'Event not found' });
+  }
+
   const clubId = (data as any).club_id || DEFAULT_CLUB_ID;
   const club = clubsMap.get(clubId) || defaultClub;
 
@@ -231,17 +236,19 @@ router.get('/slug/:slug', cacheRoute(60, ['events'], 30), async (req: Request, r
 
 router.get('/slug/:slug/related', cacheRoute(60, ['events'], 30), async (req: Request, res: Response) => {
   const supabase = createAnonClient();
+  const { profile } = await getOptionalSession(req as AuthedRequest, res);
   const { data, error } = await supabase
     .from('events')
     .select('*')
     .eq('status', 'published')
     .neq('slug', req.params.slug)
-    .limit(2);
+    .limit(12);
 
   if (error) {
     return res.status(500).json({ ok: false, error: 'Failed to load related events' });
   }
-  return res.json({ ok: true, events: data });
+  const events = (data || []).filter((ev) => canViewEvent(profile, ev)).slice(0, 2);
+  return res.json({ ok: true, events });
 });
 
 router.get('/community-links', cacheRoute(180, ['community_links'], 60), async (_req: Request, res: Response) => {

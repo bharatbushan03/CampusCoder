@@ -1,19 +1,23 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { 
   Calendar, CheckCircle2, AlertTriangle, Search, 
   Filter, Download, Eye, Trash2, X, ArrowLeft, Mail, Phone, 
   School, GraduationCap, Code2, MessageSquare, Clock, Shield,
-  Building2, ChevronRight
+  Users, Loader2, Pencil
 } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
 import { Skeleton, SkeletonTable } from '@/components/ui/Skeleton';
 import { useAuth } from '@/lib/auth';
+import PersonAccountDialog from './PersonAccountDialog';
+import type { StudentProfileData } from '@/components/admin/StudentForm';
+import { deleteStudent } from '@/app/actions/adminActions';
+import { toast } from 'sonner';
 
 type EventRow = {
   id: string;
@@ -45,9 +49,26 @@ type RegistrationType = RegistrationRow & {
   events: (Pick<EventRow, 'title'> & { club_id?: string; club?: { name: string } }) | null;
 };
 type EventFilterOption = Pick<EventRow, 'id' | 'title'>;
+type CampusPerson = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string;
+  branch: string | null;
+  year: string | null;
+};
+type CampusCard = {
+  name: string;
+  studentsCount: number;
+  organizersCount: number;
+  adminsCount: number;
+  eventsCount: number;
+  bannerUrl: string | null;
+};
+type PeopleRole = 'all' | 'student' | 'organizer' | 'admin';
 
 export default function AdminRegistrationsPage() {
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const isGlobalAdmin = profile?.role === 'admin';
   const userClubName = profile?.club?.name || 'Your Club';
 
@@ -64,10 +85,14 @@ export default function AdminRegistrationsPage() {
   // Selected registration for details modal
   const [selectedReg, setSelectedReg] = useState<RegistrationType | null>(null);
 
-  const [campusesList, setCampusesList] = useState<string[]>([]);
-  const [allClubsList, setAllClubsList] = useState<Array<{ id: string; name: string; slug: string; college: string | null; category: string }>>([]);
+  const [campusesList, setCampusesList] = useState<CampusCard[]>([]);
   const [selectedCampus, setSelectedCampus] = useState<string>('');
-  const [selectedClub, setSelectedClub] = useState<{ id: string; name: string; slug: string; college: string | null; category: string } | null>(null);
+  const [campusPeople, setCampusPeople] = useState<CampusPerson[]>([]);
+  const [peopleLoading, setPeopleLoading] = useState(false);
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [peopleRole, setPeopleRole] = useState<PeopleRole>('all');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountMode, setAccountMode] = useState<'view' | 'edit'>('view');
 
   // Fetch registrations & events from backend
   const loadRegistrationsData = async (targetClubId?: string) => {
@@ -148,29 +173,85 @@ export default function AdminRegistrationsPage() {
 
   useEffect(() => {
     if (isGlobalAdmin) {
-      void Promise.all([
-        api<{ ok: boolean; colleges: string[] }>('/colleges').catch(() => null),
-        api<{ ok: boolean; clubs: any[] }>('/clubs/admin/all').catch(() => null),
-      ]).then(([colRes, clubsRes]) => {
-        if (colRes?.colleges) setCampusesList(colRes.colleges);
-        if (clubsRes?.clubs) setAllClubsList(clubsRes.clubs);
-      });
+      void api<{ ok: boolean; campuses: Array<CampusCard & { clubsCount?: number }> }>('/colleges/overview')
+        .then((colRes) => {
+          if (colRes?.campuses) {
+            setCampusesList(
+              colRes.campuses.map((campus) => ({
+                name: campus.name,
+                studentsCount: campus.studentsCount || 0,
+                organizersCount: campus.organizersCount || 0,
+                adminsCount: campus.adminsCount || 0,
+                eventsCount: campus.eventsCount || 0,
+                bannerUrl: campus.bannerUrl || null,
+              }))
+            );
+          }
+        })
+        .catch(() => null);
       setLoading(false);
     } else {
       void loadRegistrationsData();
     }
   }, [isGlobalAdmin]);
 
-  const campusClubs = useMemo(() => {
-    if (!selectedCampus) return [];
-    const norm = selectedCampus.trim().toUpperCase();
-    return allClubsList.filter((c) => (c.college || 'MIET').trim().toUpperCase() === norm);
-  }, [allClubsList, selectedCampus]);
+  useEffect(() => {
+    if (!selectedCampus) {
+      setCampusPeople([]);
+      return;
+    }
+    let cancelled = false;
+    setPeopleLoading(true);
+    setPeopleQuery('');
+    setPeopleRole('all');
+    api<{ ok: boolean; members: CampusPerson[] }>(
+      `/admin/campus-members?college=${encodeURIComponent(selectedCampus)}`,
+      { cache: 'no-store' }
+    )
+      .then((data) => {
+        if (!cancelled) setCampusPeople(data.members || []);
+      })
+      .catch(() => {
+        if (!cancelled) setCampusPeople([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPeopleLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCampus]);
 
-  const handleSelectClub = (club: { id: string; name: string; slug: string; college: string | null; category: string }) => {
-    setSelectedClub(club);
-    setLoading(true);
-    void loadRegistrationsData(club.id);
+  useEffect(() => {
+    if (!isGlobalAdmin && profile?.college) {
+      setSelectedCampus(profile.college);
+    }
+  }, [isGlobalAdmin, profile?.college]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('person');
+    if (!id) return;
+    setAccountId(id);
+    setAccountMode('edit');
+  }, []);
+
+  const openAccount = (id: string, mode: 'view' | 'edit') => {
+    setAccountId(id);
+    setAccountMode(mode);
+  };
+
+  const handleDeletePerson = async (person: CampusPerson) => {
+    if (!isGlobalAdmin || person.role === 'admin' || person.id === user?.id) return;
+    if (!confirm(`Delete ${person.full_name || person.email}? This cannot be undone.`)) return;
+    try {
+      await deleteStudent(person.id);
+      setCampusPeople((prev) => prev.filter((row) => row.id !== person.id));
+      if (accountId === person.id) setAccountId(null);
+      toast.success('Account deleted');
+    } catch (err) {
+      toast.error('Failed to delete account');
+      console.warn(err);
+    }
   };
 
   // Update attendance status
@@ -316,11 +397,11 @@ export default function AdminRegistrationsPage() {
           <h1 className="text-3xl font-extrabold text-white tracking-tight font-mono">Registrations Ledger</h1>
           <p className="text-sm text-slate-400">
             {isGlobalAdmin
-              ? 'Track RSVPs across all colleges and clubs, audit attendance log, and export database files.'
+              ? 'Choose a college to see the students, organizers, and admins who belong to it.'
               : `Track RSVPs for ${profile?.college || userClubName}, audit attendance log, and export database files.`}
           </p>
         </div>
-        {(!isGlobalAdmin || selectedClub) && (
+        {!isGlobalAdmin && (
           <div>
             <Button 
               variant="primary" 
@@ -341,126 +422,55 @@ export default function AdminRegistrationsPage() {
         </div>
       )}
 
-      {/* Step-by-Step Campus -> Community Selector for Global Admin */}
-      {isGlobalAdmin && !selectedClub && (
-        <div className="space-y-6 p-6 rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl">
-          <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
-            <School className="size-4" />
-            <span>Select a Campus & Community to Inspect Event Registrations</span>
-          </div>
-
-          {!selectedCampus ? (
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-base font-bold text-white">Step 1: Choose a University Campus</h3>
-                <p className="text-xs text-slate-400">Pick a campus to view community registrations.</p>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-2">
-                {campusesList.map((campus) => {
-                  const clubCount = allClubsList.filter(
-                    (c) => (c.college || 'MIET').toUpperCase() === campus.toUpperCase()
-                  ).length;
-                  return (
-                    <button
-                      key={campus}
-                      type="button"
-                      onClick={() => setSelectedCampus(campus)}
-                      className="p-4 rounded-xl border border-slate-800 bg-slate-900 hover:border-emerald-500/50 hover:bg-slate-800/80 text-left transition-colors flex items-center justify-between group"
-                    >
-                      <div>
-                        <p className="font-bold text-white text-xs group-hover:text-emerald-400 transition-colors">
-                          {campus}
-                        </p>
-                        <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-                          {clubCount} {clubCount === 1 ? 'Community' : 'Communities'}
-                        </p>
-                      </div>
-                      <ChevronRight className="size-4 text-slate-600 group-hover:text-emerald-400 transition-colors" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-white">
-                    Step 2: Choose Community in <span className="text-emerald-400">{selectedCampus}</span>
-                  </h3>
-                  <p className="text-xs text-slate-400">Click a community to view all student RSVPs and attendees.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCampus('')}
-                  className="text-xs font-mono text-slate-400 hover:text-white underline"
-                >
-                  ← Change Campus
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2">
-                {campusClubs.map((club) => (
-                  <button
-                    key={club.id}
-                    type="button"
-                    onClick={() => handleSelectClub(club)}
-                    className="p-4 rounded-xl border border-slate-800 bg-slate-900 hover:border-emerald-500/50 hover:bg-slate-800/80 text-left transition-colors flex items-center justify-between group"
-                  >
-                    <div>
-                      <p className="font-bold text-white text-xs group-hover:text-emerald-400 transition-colors">
-                        {club.name}
-                      </p>
-                      <p className="text-[10px] text-sky-400 font-mono mt-0.5">{club.category}</p>
-                    </div>
-                    <ChevronRight className="size-4 text-slate-600 group-hover:text-emerald-400 transition-colors" />
-                  </button>
-                ))}
-              </div>
-
-              {campusClubs.length === 0 && (
-                <div className="py-8 text-center text-xs text-slate-500 font-mono">
-                  No communities registered for {selectedCampus} yet.
-                </div>
-              )}
-            </div>
-          )}
+      {isGlobalAdmin && !selectedCampus && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {campusesList.map((campus) => (
+            <CollegeBannerCard
+              key={campus.name}
+              campus={campus}
+              onOpen={() => setSelectedCampus(campus.name)}
+            />
+          ))}
         </div>
       )}
 
-      {/* Scoped Community Banner when selected */}
-      {isGlobalAdmin && selectedClub && (
-        <div className="flex items-center justify-between p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] text-xs font-mono flex-wrap gap-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="size-4 text-emerald-400 shrink-0" />
-            <span className="text-slate-300">
-              Registrations scoped to: <strong className="text-white">{selectedClub.name}</strong> ({selectedCampus})
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/admin/campuses?campus=${encodeURIComponent(selectedCampus)}&club=${encodeURIComponent(selectedClub.slug)}&tab=registrations`}
-              className="text-emerald-400 hover:text-emerald-300 underline font-semibold"
-            >
-              Open Full Community Console →
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedClub(null);
-                setSelectedCampus('');
-              }}
-              className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-300 hover:text-white"
-            >
-              Switch Campus / Community
-            </button>
-          </div>
-        </div>
+      {isGlobalAdmin && selectedCampus && (
+        <CampusPeopleList
+          campus={selectedCampus}
+          bannerUrl={campusesList.find((campus) => campus.name === selectedCampus)?.bannerUrl || null}
+          people={campusPeople}
+          loading={peopleLoading}
+          query={peopleQuery}
+          role={peopleRole}
+          onQueryChange={setPeopleQuery}
+          onRoleChange={setPeopleRole}
+          onBack={() => setSelectedCampus('')}
+          onView={(id) => openAccount(id, 'view')}
+          onEdit={(id) => openAccount(id, 'edit')}
+          onDelete={(person) => void handleDeletePerson(person)}
+          showDelete={isGlobalAdmin}
+        />
       )}
 
-      {/* === Data sections: only visible once a community is selected (or non-admin) === */}
-      {(!isGlobalAdmin || selectedClub) && (<>
+      {/* Organizers manage the people at their own college here, and still see their RSVP ledger below. */}
+      {!isGlobalAdmin && selectedCampus && (
+        <CampusPeopleList
+          campus={selectedCampus}
+          people={campusPeople}
+          loading={peopleLoading}
+          query={peopleQuery}
+          role={peopleRole}
+          onQueryChange={setPeopleQuery}
+          onRoleChange={setPeopleRole}
+          onView={(id) => openAccount(id, 'view')}
+          onEdit={(id) => openAccount(id, 'edit')}
+          onDelete={(person) => void handleDeletePerson(person)}
+          showDelete={isGlobalAdmin}
+        />
+      )}
+
+      {/* Organizers keep the registration ledger for their own club. */}
+      {!isGlobalAdmin && (<>
       {/* Metrics Panel */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Total registrations matching filters */}
@@ -620,9 +630,6 @@ export default function AdminRegistrationsPage() {
       )}
       </>)}
 
-      {/* ------------------------------------------------------------- */}
-      {/* DETAILS VIEW MODAL */}
-      {/* ------------------------------------------------------------- */}
       {selectedReg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
           <div className="w-full max-w-lg bg-slate-950 border border-slate-800 rounded-xl shadow-2xl p-6 md:p-8 space-y-6">
@@ -769,6 +776,254 @@ export default function AdminRegistrationsPage() {
         </div>
       )}
 
+      <PersonAccountDialog
+        personId={accountId}
+        mode={accountMode}
+        currentUserId={user?.id || profile?.id || null}
+        currentRole={profile?.role}
+        onMode={setAccountMode}
+        onClose={() => setAccountId(null)}
+        onSaved={(saved: StudentProfileData) => {
+          const campusName = (saved.college || 'MIET').trim().toUpperCase();
+          const viewing = selectedCampus.trim().toUpperCase();
+          setCampusPeople((prev) => {
+            if (viewing && campusName !== viewing) {
+              return prev.filter((row) => row.id !== saved.id);
+            }
+            return prev.map((row) =>
+              row.id === saved.id
+                ? {
+                    ...row,
+                    full_name: saved.full_name,
+                    email: saved.email,
+                    role: saved.role,
+                    branch: saved.branch,
+                    year: saved.year,
+                  }
+                : row
+            );
+          });
+        }}
+        onDeleted={(id) => setCampusPeople((prev) => prev.filter((row) => row.id !== id))}
+      />
+
+    </div>
+  );
+}
+
+function collegeSummary(campus: CampusCard) {
+  const people = campus.studentsCount + campus.organizersCount + campus.adminsCount;
+  const noun = (count: number, singular: string, plural: string) =>
+    `${count} ${count === 1 ? singular : plural}`;
+  return `${campus.name} has ${noun(people, 'person', 'people')} on CampusCoder: ${noun(campus.studentsCount, 'student', 'students')}, ${noun(campus.organizersCount, 'organizer', 'organizers')}, and ${noun(campus.adminsCount, 'admin', 'admins')}, across ${noun(campus.eventsCount, 'event', 'events')}.`;
+}
+
+function CollegeBannerCard({ campus, onOpen }: { campus: CampusCard; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group relative h-56 w-full overflow-hidden rounded-2xl border border-slate-800 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+    >
+      {campus.bannerUrl ? (
+        <img src={campus.bannerUrl} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+      ) : (
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.28),transparent_42%),radial-gradient(circle_at_85%_80%,rgba(16,185,129,0.35),transparent_40%),linear-gradient(145deg,#0c1726,#102033_40%,#12352a)]" />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#070b14] via-[#070b14]/25 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 p-5">
+        <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">College</p>
+        <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-white">{campus.name}</h2>
+      </div>
+      <div className="absolute inset-0 flex flex-col justify-end bg-[#070b14]/88 p-5 opacity-0 transition duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+        <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">College</p>
+        <h2 className="mt-1 text-2xl font-extrabold text-white">{campus.name}</h2>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-300">{collegeSummary(campus)}</p>
+        <span className="mt-3 text-xs font-semibold text-emerald-300">Open students, organizers, and admins</span>
+      </div>
+    </button>
+  );
+}
+
+const PEOPLE_ROLES: { id: PeopleRole; label: string }[] = [
+  { id: 'all', label: 'Everyone' },
+  { id: 'student', label: 'Students' },
+  { id: 'organizer', label: 'Organizers' },
+  { id: 'admin', label: 'Admins' },
+];
+
+function roleTone(role: string) {
+  if (role === 'admin') return 'bg-amber-500/10 border-amber-500/30 text-amber-300';
+  if (role === 'organizer') return 'bg-sky-500/10 border-sky-500/30 text-sky-300';
+  return 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300';
+}
+
+function CampusPeopleList({
+  campus,
+  bannerUrl,
+  people,
+  loading,
+  query,
+  role,
+  onQueryChange,
+  onRoleChange,
+  onBack,
+  onView,
+  onEdit,
+  onDelete,
+  showDelete,
+}: {
+  campus: string;
+  bannerUrl?: string | null;
+  people: CampusPerson[];
+  loading: boolean;
+  query: string;
+  role: PeopleRole;
+  onQueryChange: (value: string) => void;
+  onRoleChange: (value: PeopleRole) => void;
+  onBack?: () => void;
+  onView: (id: string) => void;
+  onEdit: (id: string) => void;
+  onDelete: (person: CampusPerson) => void;
+  showDelete: boolean;
+}) {
+  const counts: Record<PeopleRole, number> = {
+    all: people.length,
+    student: people.filter((person) => person.role === 'student').length,
+    organizer: people.filter((person) => person.role === 'organizer').length,
+    admin: people.filter((person) => person.role === 'admin').length,
+  };
+  const needle = query.trim().toLowerCase();
+  const visible = people.filter((person) => {
+    if (role !== 'all' && person.role !== role) return false;
+    if (!needle) return true;
+    return [person.full_name, person.email, person.branch, person.year].some((value) =>
+      (value || '').toLowerCase().includes(needle)
+    );
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="relative h-36 overflow-hidden rounded-2xl border border-slate-800">
+        {bannerUrl ? (
+          <img src={bannerUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(16,185,129,0.35),transparent_45%),linear-gradient(135deg,#0b1f2a,#102033_45%,#12352a)]" />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#070b14] via-[#070b14]/75 to-[#070b14]/20" />
+        <div className="relative flex h-full items-end justify-between gap-3 p-5">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-emerald-300">Campus directory</p>
+            <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-white">{campus}</h2>
+          </div>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-xs font-mono text-slate-200 hover:text-white"
+            >
+              ← All colleges
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-500" />
+          <input
+            type="text"
+            aria-label={`Search people at ${campus}`}
+            placeholder={`Search people at ${campus}...`}
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-4 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500/50"
+          />
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto">
+          {PEOPLE_ROLES.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onRoleChange(option.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap transition-colors ${
+                role === option.id
+                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {option.label} {counts[option.id]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-800 overflow-hidden">
+        {loading ? (
+          <div className="py-12 flex items-center justify-center text-slate-400 text-xs gap-2">
+            <Loader2 className="size-4 animate-spin" /> Loading people at {campus}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="py-12 text-center">
+            <Users className="size-7 text-slate-600 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-white">No people found</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {needle || role !== 'all'
+                ? 'Try a different name or role.'
+                : `${campus} has no students, organizers, or admins yet.`}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950/60 text-[11px] font-mono uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Role</th>
+                  <th className="px-4 py-3 font-medium">Branch</th>
+                  <th className="px-4 py-3 font-medium">Year</th>
+                  <th className="px-4 py-3 font-medium">Email</th>
+                  <th className="px-4 py-3 font-medium text-right">Account</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((person) => (
+                  <tr key={person.id} className="border-t border-slate-800/80">
+                    <td className="px-4 py-3">
+                      <button type="button" onClick={() => onView(person.id)} className="font-semibold text-white hover:text-emerald-300">
+                        {person.full_name || 'Unnamed'}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`font-mono px-2 py-0.5 rounded-full border capitalize ${roleTone(person.role)}`}>
+                        {person.role}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">{person.branch || '—'}</td>
+                    <td className="px-4 py-3 text-slate-300">{person.year || '—'}</td>
+                    <td className="px-4 py-3 text-slate-400">{person.email || '—'}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button type="button" onClick={() => onView(person.id)} className="rounded p-1.5 text-slate-400 hover:bg-slate-900 hover:text-emerald-300" title="View account">
+                          <Eye className="size-4" />
+                        </button>
+                        <button type="button" onClick={() => onEdit(person.id)} className="rounded p-1.5 text-slate-400 hover:bg-slate-900 hover:text-sky-300" title="Edit account">
+                          <Pencil className="size-4" />
+                        </button>
+                        {showDelete && person.role !== 'admin' && (
+                          <button type="button" onClick={() => onDelete(person)} className="rounded p-1.5 text-slate-400 hover:bg-slate-900 hover:text-red-300" title="Delete account">
+                            <Trash2 className="size-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

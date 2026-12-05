@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { serverApi } from '@/lib/serverApi';
 import AdminSidebar from './AdminSidebar';
+import AdminTopBar from './AdminTopBar';
 
 type MeResponse = {
   ok: boolean;
@@ -40,15 +41,17 @@ export default async function AdminLayout({
     redirect('/');
   }
 
-  return (
-    <div className="flex h-[calc(100vh-3.5rem)] min-h-0 overflow-hidden bg-slate-950/20">
-      {/* Sidebar Navigation */}
-      <AdminSidebar email={me.user.email || profile.email || ''} role={profile.role} />
+  const email = me.user.email || profile.email || '';
 
-      {/* Main Panel Content Area */}
-      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
-        {children}
-      </main>
+  return (
+    <div className="fixed inset-0 z-40 flex overflow-hidden bg-[#070b14] text-slate-100">
+      <AdminSidebar role={profile.role} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <AdminTopBar email={email} role={profile.role} fullName={profile.full_name} />
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 lg:px-8">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

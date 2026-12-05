@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Terminal, Globe, Code, MessageSquare, Users, Trophy, Phone } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Button } from './ui/Button';
@@ -30,6 +31,7 @@ function getPlatformIcon(platform: string) {
 }
 
 export const Footer: React.FC = React.memo(function Footer() {
+  const pathname = usePathname();
   const [links, setLinks] = useState<CommunityLink[]>(fallbackLinks);
 
   useEffect(() => {
@@ -49,6 +51,8 @@ export const Footer: React.FC = React.memo(function Footer() {
       isMounted = false;
     };
   }, []);
+
+  if (pathname.startsWith('/admin')) return null;
 
   return (
     <footer className="relative z-10 bg-[#080b11] border-t border-white/[0.08] pt-16 pb-12 overflow-hidden">

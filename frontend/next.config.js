@@ -60,6 +60,12 @@ const nextConfig = {
       bodySizeLimit: '25mb',
     },
   },
+  async redirects() {
+    return [
+      { source: '/admin/students', destination: '/admin/registrations', permanent: false },
+      { source: '/admin/students/:id', destination: '/admin/registrations?person=:id', permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

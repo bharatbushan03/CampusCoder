@@ -68,9 +68,15 @@ export default function RootLayout({
         <ExtensionAttrGuard />
         <CursorSpotlight />
         <Providers>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-full focus:bg-emerald-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#042016]"
+          >
+            Skip to content
+          </a>
           <AnnouncementBanner />
           <Navbar />
-          <main className="flex-1 flex flex-col overflow-x-hidden relative z-10">
+          <main id="main-content" className="flex-1 flex flex-col overflow-x-hidden relative z-10">
             <PageTransition>
               {children}
             </PageTransition>

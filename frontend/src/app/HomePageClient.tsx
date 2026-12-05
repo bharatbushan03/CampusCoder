@@ -17,6 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import type { Community } from '@/lib/communityDirectory';
 
 type EventRow = {
@@ -29,6 +30,8 @@ type EventRow = {
   mode: string;
   date: string;
   banner_url?: string | null;
+  college?: string | null;
+  club_id?: string | null;
   club?: {
     banner_url?: string | null;
   } | null;
@@ -43,6 +46,7 @@ type ShowcaseProject = {
   category: string;
   githubUrl?: string | null;
   authorName?: string | null;
+  authorCollege?: string | null;
 };
 
 type ResourceRow = {
@@ -140,7 +144,7 @@ function SlideRow({
           type="button"
           aria-label="Show previous"
           onClick={() => nudge(-1)}
-          className="absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40"
+          className="absolute top-16 z-10 flex size-10 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
           style={{ left: 8 }}
         >
           <ChevronLeft className="size-5" />
@@ -148,7 +152,7 @@ function SlideRow({
       )}
       <div
         ref={scrollerRef}
-        className="@container flex snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="@container flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {children}
       </div>
@@ -157,7 +161,7 @@ function SlideRow({
           type="button"
           aria-label="Show next"
           onClick={() => nudge(1)}
-          className="absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40"
+          className="absolute top-16 z-10 flex size-10 items-center justify-center rounded-full border border-white/15 bg-[#0c1424]/95 text-white shadow-lg hover:border-emerald-400/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
           style={{ right: 8 }}
         >
           <ChevronRight className="size-5" />
@@ -228,7 +232,7 @@ function CardBanner({
   );
 }
 
-function FlipCard({
+function PreviewCard({
   href,
   name,
   banner,
@@ -243,57 +247,22 @@ function FlipCard({
   children: React.ReactNode;
   action?: React.ReactNode;
 }) {
-  const [flipped, setFlipped] = useState(false);
-
   return (
-    <div
-      className="h-56"
-      style={{ perspective: 1200 }}
-      onMouseEnter={() => setFlipped(true)}
-      onMouseLeave={() => setFlipped(false)}
-      onFocus={() => setFlipped(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFlipped(false);
-      }}
-    >
-      <div
-        className="relative h-full w-full transition-transform duration-700 ease-in-out motion-reduce:duration-150"
-        style={{
-          transformStyle: 'preserve-3d',
-          transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-        }}
-      >
-        <div
-          className="absolute inset-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1424]"
-          style={{ backfaceVisibility: 'hidden', pointerEvents: flipped ? 'none' : 'auto' }}
-          aria-hidden={flipped}
-        >
-          <Link href={href} className="relative block h-full" tabIndex={flipped ? -1 : 0}>
-            <CardBanner src={banner} alt={`${name} banner`} pendingLabel={pendingLabel} />
-            <span className="absolute bottom-3 right-3 max-w-[80%] text-right text-sm font-semibold leading-snug text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-              {name}
-            </span>
-          </Link>
-        </div>
-        <div
-          className="absolute inset-0 overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#10192b]"
-          style={{
-            backfaceVisibility: 'hidden',
-            transform: 'rotateY(180deg)',
-            pointerEvents: flipped ? 'auto' : 'none',
-          }}
-          aria-hidden={!flipped}
-        >
-          <div className="relative flex h-full flex-col p-4">
-            <Link href={href} className="absolute inset-0" aria-label={name} tabIndex={flipped ? 0 : -1} />
-            <div className="pointer-events-none relative z-10 flex h-full flex-col">
-              {children}
-              {action ? <div className="pointer-events-auto relative z-10 mt-3">{action}</div> : null}
-            </div>
-          </div>
-        </div>
+    <article title={name} className="group flex h-full min-h-80 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1424] transition-colors hover:border-emerald-400/35">
+      <div className="relative h-36 shrink-0">
+        <CardBanner src={banner} alt="" pendingLabel={pendingLabel} />
+        {action ? <div className="absolute right-3 top-3 z-10">{action}</div> : null}
       </div>
-    </div>
+      <Link
+        href={href}
+        className="flex flex-1 flex-col p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+      >
+        {children}
+        <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-semibold text-emerald-300">
+          Open <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+        </span>
+      </Link>
+    </article>
   );
 }
 
@@ -338,7 +307,12 @@ function eventLabel(type: string) {
   return type.replace(/_/g, ' ');
 }
 
+function sameCampus(left?: string | null, right?: string | null): boolean {
+  return (left || 'MIET').trim().toUpperCase() === (right || 'MIET').trim().toUpperCase();
+}
+
 export default function HomePage() {
+  const { profile, loading: authLoading } = useAuth();
   const [communities, setCommunities] = useState<Community[]>([]);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [projects, setProjects] = useState<ShowcaseProject[]>([]);
@@ -351,6 +325,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
     Promise.all([
       api<{ ok: boolean; clubs: Community[] }>('/clubs').catch(() => ({ ok: false, clubs: [] as Community[] })),
@@ -359,9 +334,22 @@ export default function HomePage() {
       api<{ ok: boolean; resources: ResourceRow[] }>('/resources').catch(() => ({ ok: false, resources: [] as ResourceRow[] })),
     ]).then(([clubs, eventData, projectData, resourceData]) => {
       if (cancelled) return;
-      setCommunities(clubs.clubs || []);
-      setEvents(eventData.events || []);
-      setProjects(projectData.projects || []);
+      const campus = profile?.college || 'MIET';
+      let nextCommunities = clubs.clubs || [];
+      let nextEvents = eventData.events || [];
+      let nextProjects = projectData.projects || [];
+      if (profile?.role === 'student') {
+        nextCommunities = nextCommunities.filter((community) => sameCampus(community.college, campus));
+        nextEvents = nextEvents.filter((event) => sameCampus(event.college, campus));
+        nextProjects = nextProjects.filter((project) => sameCampus(project.authorCollege, campus));
+      } else if (profile?.role === 'organizer') {
+        nextCommunities = nextCommunities.filter((community) => community.id === profile.club_id);
+        nextEvents = nextEvents.filter((event) => event.club_id === profile.club_id && sameCampus(event.college, campus));
+        nextProjects = nextProjects.filter((project) => sameCampus(project.authorCollege, campus));
+      }
+      setCommunities(nextCommunities);
+      setEvents(nextEvents);
+      setProjects(nextProjects);
       setResources(resourceData.resources || []);
     }).finally(() => {
       if (!cancelled) setLoading(false);
@@ -369,7 +357,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authLoading, profile?.role, profile?.college, profile?.club_id]);
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -405,10 +393,10 @@ export default function HomePage() {
               Join your college&apos;s developer ecosystem — discover events, connect with communities, access resources and showcase your skills.
             </p>
             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <Link href="/communities" className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-500 px-5 text-sm font-semibold text-[#06281c] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-emerald-400">
+              <Link href="/communities" className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-500 px-5 text-sm font-semibold text-[#06281c] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200">
                 <UsersRound className="size-4" /> Explore Communities <ArrowRight className="size-4" />
               </Link>
-              <Link href="/events" className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-5 text-sm font-semibold text-white hover:bg-white/[0.08]">
+              <Link href="/events" className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-5 text-sm font-semibold text-white hover:bg-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">
                 <CalendarDays className="size-4" /> View Events
               </Link>
             </div>
@@ -437,6 +425,7 @@ export default function HomePage() {
               width={834}
               height={660}
               priority
+              unoptimized
               className="h-auto w-full"
             />
           </div>
@@ -455,7 +444,7 @@ export default function HomePage() {
           <SlideRow count={communities.length}>
             {communities.map((community) => (
               <div key={community.id} data-slide className={slideClass}>
-                <FlipCard
+                <PreviewCard
                   href={`/communities/${encodeURIComponent(community.slug)}`}
                   name={community.name}
                   banner={community.banner_url}
@@ -467,7 +456,7 @@ export default function HomePage() {
                   <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-slate-300">
                     {community.description || 'Learn. Build. Grow together.'}
                   </p>
-                </FlipCard>
+                </PreviewCard>
               </div>
             ))}
           </SlideRow>
@@ -490,7 +479,7 @@ export default function HomePage() {
               {upcoming.map((event) => {
                 return (
                   <div key={event.id} data-slide className={slideClass}>
-                    <FlipCard
+                    <PreviewCard
                       href={`/events/${event.slug}`}
                       name={event.title}
                       banner={event.banner_url || event.club?.banner_url}
@@ -502,7 +491,7 @@ export default function HomePage() {
                       <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-slate-300">
                         {event.short_description?.trim() || eventLabel(event.event_type)}
                       </p>
-                    </FlipCard>
+                    </PreviewCard>
                   </div>
                 );
               })}
@@ -527,7 +516,7 @@ export default function HomePage() {
               const stack = (project.techStack.length ? project.techStack : [project.category]).slice(0, 3);
               return (
                 <div key={project.id} data-slide className={slideClass}>
-                  <FlipCard
+                  <PreviewCard
                     href="/showcase"
                     name={project.title}
                     pendingLabel="Feature pending"
@@ -552,7 +541,7 @@ export default function HomePage() {
                         <span key={tag} className="rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-slate-300">{tag}</span>
                       ))}
                     </div>
-                  </FlipCard>
+                  </PreviewCard>
                 </div>
               );
             })}
@@ -630,14 +619,21 @@ export default function HomePage() {
                 <Rocket className="size-6" />
               </span>
               <div className="min-w-0">
-                <h2 className="text-xl font-bold leading-tight text-white sm:text-2xl">Be a part of CampusCoder!</h2>
+                <h2 className="text-xl font-bold leading-tight text-white sm:text-2xl">
+                  {profile ? 'You are already in.' : 'Be a part of CampusCoder!'}
+                </h2>
                 <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-white/90">
-                  Join your college&apos;s developer community today and grow together.
+                  {profile
+                    ? 'Pick up your events, communities, and projects from the dashboard.'
+                    : "Join your college's developer community today and grow together."}
                 </p>
               </div>
             </div>
-            <Link href="/signup" className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#06281c] shadow-lg shadow-black/10 hover:bg-emerald-50 sm:w-auto">
-              Join Now <ArrowRight className="size-4" />
+            <Link
+              href={profile ? (profile.role === 'admin' || profile.role === 'organizer' ? '/admin/dashboard' : '/dashboard') : '/signup'}
+              className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#06281c] shadow-lg shadow-black/10 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto"
+            >
+              {profile ? 'Open dashboard' : 'Join Now'} <ArrowRight className="size-4" />
             </Link>
           </div>
         </div>

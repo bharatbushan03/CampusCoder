@@ -22,6 +22,7 @@ import { deleteAzure, upsertAzure, upsertManyAzure } from '../lib/azureDb';
 import { getAllClubs, getDefaultClub } from '../lib/clubsHelper';
 import { DEFAULT_CLUB_ID } from '../constants/clubs';
 import { ensureCollegeExists, DEFAULT_COLLEGE } from '../lib/collegesHelper';
+import { canViewClub, canViewEvent, canViewProject } from '../lib/campusScope';
 import { getSystemTelemetry } from '../lib/systemMonitor';
 import { adminHackathonsRouter } from './adminHackathons';
 
@@ -124,7 +125,12 @@ router.get('/overview', async (req: AuthedRequest, res: Response) => {
   let regsData = registrationsResult.data || [];
   let studentProfiles = studentsResult.data || [];
 
-  if (!isGlobalAdmin) {
+  if (req.profile?.role === 'organizer') {
+    eventsData = eventsData.filter((ev: any) => canViewEvent(req.profile, ev));
+    const visibleEventIds = new Set(eventsData.map((ev: any) => ev.id));
+    regsData = regsData.filter((r: any) => visibleEventIds.has(r.event_id));
+    studentProfiles = studentProfiles.filter((s: any) => (s.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
+  } else if (!isGlobalAdmin) {
     eventsData = eventsData.filter((ev: any) => (ev.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
     regsData = regsData.filter((r: any) => (r.events?.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
     studentProfiles = studentProfiles.filter((s: any) => (s.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
@@ -161,7 +167,9 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
   const userClubId = isGlobalAdmin ? null : (req.profile?.club_id || DEFAULT_CLUB_ID);
   const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
-  const cacheKey = `admin_analytics:${req.profile?.role || 'admin'}:${userCollege}:${userClubId || 'all'}`;
+  const requestedDays = Number(req.query.days);
+  const span = [7, 30, 90, 365].includes(requestedDays) ? requestedDays : 30;
+  const cacheKey = `admin_analytics:${span}:${req.profile?.role || 'admin'}:${userCollege}:${userClubId || 'all'}`;
   const cached = await appCache.get<any>(cacheKey);
   if (cached) {
     return res.json(cached);
@@ -189,11 +197,15 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
   let events = eventsRes.error ? [] : (eventsRes.data || []);
   let registrations = registrationsRes.error ? [] : (registrationsRes.data || []);
 
-  if (!isGlobalAdmin) {
+  if (req.profile?.role === 'organizer') {
+    events = events.filter((ev: any) => canViewEvent(req.profile, ev));
+    const visibleEventIds = new Set(events.map((e: any) => e.id));
+    registrations = registrations.filter((r: any) => visibleEventIds.has(r.event_id));
+    profiles = profiles.filter((p: any) => p.role === 'student' && (p.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
+  } else if (!isGlobalAdmin) {
     events = events.filter((ev: any) => (ev.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
     const collegeEventIds = new Set(events.map((e: any) => e.id));
     registrations = registrations.filter((r: any) => collegeEventIds.has(r.event_id));
-    // Organizers have NO access to see admins and can only see students from their college
     profiles = profiles.filter((p: any) => p.role === 'student' && (p.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase());
   }
 
@@ -202,7 +214,7 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
   const organizerProfiles = profiles.filter((p) => {
     if (p.role !== 'organizer') return false;
     if (isGlobalAdmin) return true;
-    // Organizers see other organizers from same college
+    if (req.profile?.role === 'organizer') return p.club_id === req.profile.club_id;
     return (p.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase();
   });
 
@@ -210,29 +222,67 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
   const attendedCount = registrations.filter((r) => r.attendance_status === 'attended').length;
   const attendanceRate = totalRegistrations > 0 ? Math.round((attendedCount / totalRegistrations) * 100) : 0;
 
-  // 1. Timeline: Last 14 days activity
-  const dateMap: Record<string, { date: string; registrations: number; signups: number }> = {};
+  // 1. Timeline for the requested window, plus the previous window for change %.
+  const dateMap: Record<string, { date: string; registrations: number; signups: number; events: number }> = {};
   const today = new Date();
-  for (let i = 13; i >= 0; i--) {
+  const dayKey = (value: Date) => value.toISOString().slice(0, 10);
+  for (let i = span - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().slice(0, 10);
-    dateMap[dateStr] = { date: dateStr, registrations: 0, signups: 0 };
+    const dateStr = dayKey(d);
+    dateMap[dateStr] = { date: dateStr, registrations: 0, signups: 0, events: 0 };
   }
+  const currentStart = new Date(today);
+  currentStart.setDate(today.getDate() - (span - 1));
+  const previousStart = new Date(today);
+  previousStart.setDate(today.getDate() - (span * 2 - 1));
+  const currentKey = dayKey(currentStart);
+  const previousKey = dayKey(previousStart);
+  const todayKey = dayKey(today);
+  const windowOf = (iso: string | null | undefined) => {
+    if (!iso) return null;
+    const key = new Date(iso).toISOString().slice(0, 10);
+    if (key >= currentKey && key <= todayKey) return 'current' as const;
+    if (key >= previousKey && key < currentKey) return 'previous' as const;
+    return null;
+  };
+  const windowCounts = {
+    students: { current: 0, previous: 0 },
+    events: { current: 0, previous: 0 },
+    communities: { current: 0, previous: 0 },
+    registrations: { current: 0, previous: 0 },
+  };
 
   registrations.forEach((r) => {
     const d = r.registered_at ? new Date(r.registered_at).toISOString().slice(0, 10) : '';
-    if (dateMap[d]) {
-      dateMap[d].registrations++;
-    }
+    if (dateMap[d]) dateMap[d].registrations++;
+    const bucket = windowOf(r.registered_at);
+    if (bucket) windowCounts.registrations[bucket]++;
   });
 
   studentProfiles.forEach((p) => {
     const d = p.created_at ? new Date(p.created_at).toISOString().slice(0, 10) : '';
-    if (dateMap[d]) {
-      dateMap[d].signups++;
-    }
+    if (dateMap[d]) dateMap[d].signups++;
+    const bucket = windowOf(p.created_at);
+    if (bucket) windowCounts.students[bucket]++;
   });
+
+  events.forEach((ev) => {
+    const d = ev.created_at ? new Date(ev.created_at).toISOString().slice(0, 10) : '';
+    if (dateMap[d]) dateMap[d].events++;
+    const bucket = windowOf(ev.created_at);
+    if (bucket) windowCounts.events[bucket]++;
+  });
+
+  allClubs.forEach((club) => {
+    const bucket = windowOf(club.created_at);
+    if (bucket) windowCounts.communities[bucket]++;
+  });
+
+  const changePercent = (current: number, previous: number) => {
+    if (previous === 0) return current === 0 ? 0 : 100;
+    return Math.round(((current - previous) / previous) * 1000) / 10;
+  };
 
   const timeline = Object.values(dateMap);
 
@@ -384,7 +434,15 @@ router.get('/analytics', async (req: AuthedRequest, res: Response) => {
       totalRegistrations,
       attendedCount,
       attendanceRate,
+      activeCommunities: allClubs.filter((club) => club.is_active !== false).length,
     },
+    changes: {
+      students: changePercent(windowCounts.students.current, windowCounts.students.previous),
+      events: changePercent(windowCounts.events.current, windowCounts.events.previous),
+      communities: changePercent(windowCounts.communities.current, windowCounts.communities.previous),
+      registrations: changePercent(windowCounts.registrations.current, windowCounts.registrations.previous),
+    },
+    rangeDays: span,
     timeline,
     eventsByType,
     eventsByStatus,
@@ -422,20 +480,16 @@ router.get('/events', async (req: AuthedRequest, res: Response) => {
   const defaultClub = getDefaultClub();
 
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   let rawEvents = data || [];
   if (!isGlobalAdmin) {
-    rawEvents = rawEvents.filter((ev: any) => {
-      const matchCollege = (ev.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase();
-      return matchCollege;
-    });
+    rawEvents = rawEvents.filter((ev: any) => canViewEvent(req.profile, ev));
   }
 
   const enrichedEvents = rawEvents.map((ev: any) => {
     const clubId = ev.club_id || DEFAULT_CLUB_ID;
     const club = clubsMap.get(clubId) || defaultClub;
-    const canEdit = isGlobalAdmin || (ev.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege.trim().toUpperCase();
+    const canEdit = canViewEvent(req.profile, ev);
     return {
       ...ev,
       club_id: clubId,
@@ -487,10 +541,12 @@ router.get('/events/:id', async (req: AuthedRequest, res: Response) => {
   const userCollege = req.profile?.college || DEFAULT_COLLEGE;
   const eventCollege = (event as any).college || DEFAULT_COLLEGE;
 
-  if (!isGlobalAdmin && eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
+  if (!canViewEvent(req.profile, { college: eventCollege, club_id: (event as any).club_id })) {
     return res.status(403).json({
       ok: false,
-      error: 'You do not have permission to view or manage events from another college.',
+      error: req.profile?.role === 'organizer'
+        ? 'You can only view events for your own club.'
+        : 'You do not have permission to view or manage events from another campus.',
     });
   }
 
@@ -638,11 +694,10 @@ router.put('/events/:id', async (req: AuthedRequest, res: Response) => {
   const eventClubId = existingEvent.club_id || DEFAULT_CLUB_ID;
   const eventCollege = existingEvent.college || DEFAULT_COLLEGE;
 
-  // Organizers can only modify events belonging to their own college
-  if (!isGlobalAdmin && eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
+  if (!canViewEvent(req.profile, { college: eventCollege, club_id: existingEvent.club_id })) {
     return res.status(403).json({
       ok: false,
-      error: 'You only have permission to edit events belonging to your college.',
+      error: 'You can only edit events for your own campus club.',
     });
   }
 
@@ -734,13 +789,11 @@ router.patch('/events/:id/status', async (req: AuthedRequest, res: Response) => 
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   if (!isGlobalAdmin) {
-    const { data: existing } = await supabase.from('events').select('college').eq('id', parsed.data).single();
-    const eventCollege = existing?.college || DEFAULT_COLLEGE;
-    if (eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
-      return res.status(403).json({ ok: false, error: 'You only have permission to modify events belonging to your college.' });
+    const { data: existing } = await supabase.from('events').select('college, club_id').eq('id', parsed.data).single();
+    if (!existing || !canViewEvent(req.profile, existing)) {
+      return res.status(403).json({ ok: false, error: 'You can only publish events for your own campus club.' });
     }
   }
 
@@ -771,13 +824,11 @@ router.patch('/events/:id/meeting-link', async (req: AuthedRequest, res: Respons
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   if (!isGlobalAdmin) {
-    const { data: existing } = await supabase.from('events').select('college').eq('id', parsed.data).single();
-    const eventCollege = existing?.college || DEFAULT_COLLEGE;
-    if (eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
-      return res.status(403).json({ ok: false, error: 'You only have permission to modify events belonging to your college.' });
+    const { data: existing } = await supabase.from('events').select('college, club_id').eq('id', parsed.data).single();
+    if (!existing || !canViewEvent(req.profile, existing)) {
+      return res.status(403).json({ ok: false, error: 'You can only update events for your own campus club.' });
     }
   }
 
@@ -808,13 +859,11 @@ router.patch('/events/:id/archive', async (req: AuthedRequest, res: Response) =>
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   if (!isGlobalAdmin) {
-    const { data: existing } = await supabase.from('events').select('college').eq('id', parsed.data).single();
-    const eventCollege = existing?.college || DEFAULT_COLLEGE;
-    if (eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
-      return res.status(403).json({ ok: false, error: 'You only have permission to modify events belonging to your college.' });
+    const { data: existing } = await supabase.from('events').select('college, club_id').eq('id', parsed.data).single();
+    if (!existing || !canViewEvent(req.profile, existing)) {
+      return res.status(403).json({ ok: false, error: 'You can only archive events for your own campus club.' });
     }
   }
 
@@ -848,13 +897,11 @@ router.delete('/events/:id', async (req: AuthedRequest, res: Response) => {
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   if (!isGlobalAdmin) {
-    const { data: existing } = await supabase.from('events').select('college').eq('id', parsed.data).single();
-    const eventCollege = existing?.college || DEFAULT_COLLEGE;
-    if (eventCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
-      return res.status(403).json({ ok: false, error: 'You only have permission to delete events belonging to your college.' });
+    const { data: existing } = await supabase.from('events').select('college, club_id').eq('id', parsed.data).single();
+    if (!existing || !canViewEvent(req.profile, existing)) {
+      return res.status(403).json({ ok: false, error: 'You can only delete events for your own campus club.' });
     }
   }
 
@@ -876,7 +923,6 @@ router.get('/events/:id/registrations', async (req: AuthedRequest, res: Response
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = req.profile?.college || DEFAULT_COLLEGE;
 
   const [eventResult, regsResult] = await Promise.all([
     supabase.from('events').select('title, club_id, college').eq('id', parsed.data).single(),
@@ -891,14 +937,11 @@ router.get('/events/:id/registrations', async (req: AuthedRequest, res: Response
     return res.status(500).json({ ok: false, error: 'Failed to load registrations' });
   }
 
-  if (!isGlobalAdmin) {
-    const evCollege = eventResult.data?.college || DEFAULT_COLLEGE;
-    if (evCollege.trim().toUpperCase() !== userCollege.trim().toUpperCase()) {
-      return res.status(403).json({
-        ok: false,
-        error: "You only have permission to view registrations for your college's events.",
-      });
-    }
+  if (!isGlobalAdmin && !canViewEvent(req.profile, eventResult.data)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'You can only view registrations for your own club.',
+    });
   }
 
   return res.json({ ok: true, event: eventResult.data, registrations: regsResult.data });
@@ -916,16 +959,17 @@ router.get('/clubs/:idOrSlug/console', async (req: AuthedRequest, res: Response)
       return res.status(404).json({ ok: false, error: 'Club not found' });
     }
 
-    const isGlobalAdmin = req.profile?.role === 'admin';
-    const userCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
-    const clubCollege = (club.college || DEFAULT_COLLEGE).trim().toUpperCase();
-
-    // Organizers can only inspect clubs from their college
-    if (!isGlobalAdmin && userCollege !== clubCollege) {
-      return res.status(403).json({ ok: false, error: 'Access denied to clubs outside your college.' });
+    if (!canViewClub(req.profile, club)) {
+      return res.status(403).json({
+        ok: false,
+        error: req.profile?.role === 'organizer'
+          ? 'You can only view your own club.'
+          : 'Access denied to clubs outside your campus.',
+      });
     }
 
     const supabase = createAdminClient();
+    const clubCollege = (club.college || DEFAULT_COLLEGE).trim().toUpperCase();
 
     // Fetch in parallel:
     // 1. Organizers for this club
@@ -1070,15 +1114,10 @@ router.get('/registrations', async (req: AuthedRequest, res: Response) => {
   }
 
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
 
   let registrations = data || [];
   if (!isGlobalAdmin) {
-    // Organizers: filter by college scoping (primary), and optionally by club
-    registrations = registrations.filter((r: any) => {
-      const evCollege = ((r.events as any)?.college || DEFAULT_COLLEGE).trim().toUpperCase();
-      return evCollege === userCollege;
-    });
+    registrations = registrations.filter((r: any) => canViewEvent(req.profile, r.events || { college: r.college, club_id: null }));
   } else {
     // Admin optional filters
     if (clubId) {
@@ -1110,7 +1149,6 @@ router.patch('/registrations/:id/attendance', async (req: AuthedRequest, res: Re
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
 
   if (!isGlobalAdmin) {
     const { data: reg } = await supabase
@@ -1118,11 +1156,10 @@ router.patch('/registrations/:id/attendance', async (req: AuthedRequest, res: Re
       .select('event_id, events(club_id, college)')
       .eq('id', parsed.data)
       .single();
-    const eventCollege = ((reg as any)?.events?.college || DEFAULT_COLLEGE).trim().toUpperCase();
-    if (eventCollege !== userCollege) {
+    if (!reg || !canViewEvent(req.profile, (reg as any).events || {})) {
       return res.status(403).json({
         ok: false,
-        error: "You only have permission to update attendance for your college's events.",
+        error: 'You can only update attendance for your own club.',
       });
     }
   }
@@ -1146,7 +1183,6 @@ router.delete('/registrations/:id', async (req: AuthedRequest, res: Response) =>
 
   const supabase = createAdminClient();
   const isGlobalAdmin = req.profile?.role === 'admin';
-  const userCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
 
   if (!isGlobalAdmin) {
     const { data: reg } = await supabase
@@ -1154,11 +1190,10 @@ router.delete('/registrations/:id', async (req: AuthedRequest, res: Response) =>
       .select('event_id, events(club_id, college)')
       .eq('id', parsed.data)
       .single();
-    const eventCollege = ((reg as any)?.events?.college || DEFAULT_COLLEGE).trim().toUpperCase();
-    if (eventCollege !== userCollege) {
+    if (!reg || !canViewEvent(req.profile, (reg as any).events || {})) {
       return res.status(403).json({
         ok: false,
-        error: "You only have permission to delete registrations for your college's events.",
+        error: 'You can only delete registrations for your own club.',
       });
     }
   }
@@ -1169,6 +1204,54 @@ router.delete('/registrations/:id', async (req: AuthedRequest, res: Response) =>
     return res.status(500).json({ ok: false, error: 'Failed to delete registration' });
   }
   return res.json({ ok: true });
+});
+
+// ---------- Campus people ----------
+
+router.get('/campus-members', async (req: AuthedRequest, res: Response) => {
+  const college = String(req.query.college || '').trim();
+  if (!college) {
+    return res.status(400).json({ ok: false, error: 'College is required' });
+  }
+
+  const isGlobalAdmin = req.profile?.role === 'admin';
+  const norm = college.toUpperCase();
+  if (!isGlobalAdmin) {
+    const ownCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
+    if (ownCollege !== norm) {
+      return res.status(403).json({ ok: false, error: 'You can only view people from your own campus' });
+    }
+  }
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, email, role, college, branch, year, created_at')
+    .order('full_name', { ascending: true });
+
+  if (error) {
+    return res.status(500).json({ ok: false, error: 'Failed to load campus members' });
+  }
+
+  const members = (data || [])
+    .filter((person) => {
+      if (!['student', 'organizer', 'admin'].includes(person.role)) return false;
+      const campus = (person.college || DEFAULT_COLLEGE).trim().toUpperCase();
+      return campus === norm;
+    })
+    .map((person) => ({
+      id: person.id,
+      full_name: person.full_name,
+      email: person.email,
+      role: person.role,
+      branch: person.branch,
+      year: person.year,
+      created_at: person.created_at,
+    }));
+
+  res.set('Cache-Control', 'no-store');
+  res.set('ETag', `W/"${Date.now()}"`);
+  return res.json({ ok: true, college, members });
 });
 
 // ---------- Students ----------
@@ -2225,7 +2308,7 @@ const showcaseUpdateSchema = z.object({
   stars: z.number().int().min(0).optional(),
 });
 
-router.get('/showcase', async (_req: Request, res: Response) => {
+router.get('/showcase', async (req: AuthedRequest, res: Response) => {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from('showcase_projects')
@@ -2237,7 +2320,8 @@ router.get('/showcase', async (_req: Request, res: Response) => {
     return res.json({ ok: true, projects: [] });
   }
 
-  return res.json({ ok: true, projects: data || [] });
+  const projects = (data || []).filter((project) => canViewProject(req.profile, project));
+  return res.json({ ok: true, projects });
 });
 
 router.patch('/showcase/:id', async (req: Request, res: Response) => {

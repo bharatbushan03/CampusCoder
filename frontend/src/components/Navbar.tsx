@@ -195,7 +195,9 @@ export const Navbar: React.FC = React.memo(function Navbar() {
     router.push(query ? `/events?q=${encodeURIComponent(query)}` : '/events');
   };
 
-  const isAdmin = profile?.role === 'admin';
+  const isStaff = profile?.role === 'admin' || profile?.role === 'organizer';
+
+  if (pathname.startsWith('/admin')) return null;
 
   return (
     <header
@@ -330,8 +332,12 @@ export const Navbar: React.FC = React.memo(function Navbar() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 8, scale: 0.96 }}
                       transition={{ duration: 0.15, ease: 'easeOut' }}
-                      className="absolute right-0 z-[70] mt-2.5 w-52 rounded-xl border border-white/[0.09] bg-[#0c1424] p-1.5 shadow-2xl"
+                      className="absolute right-0 z-[70] mt-2.5 w-60 rounded-xl border border-white/[0.09] bg-[#0c1424] p-1.5 shadow-2xl"
                     >
+                      <div className="px-3 py-2">
+                        <p className="truncate text-sm font-medium text-white">{profile?.full_name || 'Your account'}</p>
+                        <p className="truncate text-xs text-slate-500">{user.email}</p>
+                      </div>
                       <Link
                         href="/dashboard"
                         role="menuitem"
@@ -340,14 +346,14 @@ export const Navbar: React.FC = React.memo(function Navbar() {
                       >
                         <LayoutDashboard className="size-4 text-emerald-300" /> My Dashboard
                       </Link>
-                      {isAdmin && (
+                      {isStaff && (
                         <Link
-                          href="/admin"
+                          href="/admin/dashboard"
                           role="menuitem"
                           onClick={() => setDropdownOpen(false)}
                           className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-slate-200 hover:bg-white/[0.06] hover:text-white"
                         >
-                          <ShieldAlert className="size-4 text-emerald-300" /> Admin Dashboard
+                          <ShieldAlert className="size-4 text-emerald-300" /> {profile?.role === 'organizer' ? 'Chapter console' : 'Admin console'}
                         </Link>
                       )}
                       <button

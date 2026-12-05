@@ -4,7 +4,16 @@ This repository deploys the Express backend to Render only. The existing fronten
 
 ## Render service configuration
 
-For the existing backend service, use one of these configurations:
+The repository root `render.yaml` is the Blueprint for this service. In the Render dashboard, choose **New → Blueprint**, select this repository, and fill the prompted secrets. The Blueprint builds `backend/Dockerfile` with the repository root as the Docker context, checks `GET /health`, and sets production mode:
+
+- `NODE_ENV=production`
+- `DATABASE_MODE=supabase`
+- `EMAIL_MODE=resend`
+- `LLM_PROVIDER=nvidia`
+
+Do not set `PORT`. Render injects it, and the process listens on `0.0.0.0` at that port. Leave Azure and optional email-fallback fields blank when those services are not used. The Blueprint deploys on each commit to the linked branch. Leave `RENDER_API_KEY` and `RENDER_BACKEND_SERVICE_ID` unset while that is on, so GitHub Actions does not start a second deploy for the same commit.
+
+For an existing backend service created by hand, use one of these configurations:
 
 - **Docker runtime (required for HackEval):** set the root directory to the repository root and use `backend/Dockerfile`. The Docker build context must be the repository root so the image can include both `backend/` and `Hackathon-ATS/`. The image serves the Node API on Render's `PORT` and runs the Python evaluator privately on `127.0.0.1:8001`.
 - **Node runtime:** not supported for the integrated evaluator because it does not package the Python runtime or Hackathon-ATS dependencies.

@@ -1,124 +1,32 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  LayoutDashboard,
-  Calendar,
-  Users,
-  LogOut,
-  Menu,
-  X,
-  Bell,
-  Link2,
-  BookOpen,
-  ChevronRight,
-  ChevronLeft,
-  BarChart2,
-  Activity,
-  UserCheck,
-  Sparkles,
-  Trophy,
-  Code2,
-  GraduationCap,
-  Shield,
-  Building2,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, LogOut, Menu, X, Zap } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { adminNavGroups, organizerNavGroups } from './nav';
 
 interface AdminSidebarProps {
-  email: string;
   role: string;
 }
 
-const adminNavGroups = [
-  {
-    label: 'Platform & Control',
-    links: [
-      { label: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
-      { label: 'Analytics', href: '/admin/analytics', icon: BarChart2 },
-      { label: 'System', href: '/admin/system', icon: Activity },
-    ],
-  },
-  {
-    label: 'Campus & Students',
-    links: [
-      { label: 'Campuses', href: '/admin/campuses', icon: Building2 },
-      { label: 'All Events', href: '/admin/events', icon: Calendar },
-      { label: 'Hackathons', href: '/admin/hackathons', icon: Code2 },
-      { label: 'All Registrations', href: '/admin/registrations', icon: Users },
-      { label: 'Students Directory', href: '/admin/students', icon: UserCheck },
-      { label: 'Notes (PDFs)', href: '/admin/notes', icon: GraduationCap },
-    ],
-  },
-  {
-    label: 'Content & Resources',
-    links: [
-      { label: 'Showcase', href: '/admin/showcase', icon: Sparkles },
-      { label: 'Competitions', href: '/admin/competitions', icon: Trophy },
-      { label: 'Announcements', href: '/admin/announcements', icon: Bell },
-      { label: 'Community Links', href: '/admin/community-links', icon: Link2 },
-      { label: 'Resources', href: '/admin/resources', icon: BookOpen },
-    ],
-  },
-];
-
-const organizerNavGroups = [
-  {
-    label: 'Chapter Portal',
-    links: [
-      { label: 'Chapter Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
-      { label: 'Clubs & Communities', href: '/admin/clubs', icon: Shield },
-    ],
-  },
-  {
-    label: 'Chapter Operations',
-    links: [
-      { label: 'Chapter Events', href: '/admin/events', icon: Calendar },
-      { label: 'Hackathons', href: '/admin/hackathons', icon: Code2 },
-      { label: 'Event RSVPs', href: '/admin/registrations', icon: Users },
-      { label: 'Students Directory', href: '/admin/students', icon: UserCheck },
-      { label: 'Chapter Resources', href: '/admin/resources', icon: BookOpen },
-      { label: 'Announcements', href: '/admin/announcements', icon: Bell },
-    ],
-  },
-];
-
-export default function AdminSidebar({ email, role }: AdminSidebarProps) {
+export default function AdminSidebar({ role }: AdminSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout, profile } = useAuth();
+  const { logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const isOrganizer = role === 'organizer';
-  const clubName = profile?.club?.name;
-  const clubSlug = profile?.club?.slug;
-
-  const getThemeColor = () => {
-    if (!isOrganizer) return { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' };
-    if (clubSlug?.includes('hackerrank') || clubName?.toLowerCase().includes('hackerrank')) {
-      return { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' };
-    }
-    if (clubSlug === 'acm') return { text: 'text-purple-400', bg: 'bg-purple-500/10', border: 'border-purple-500/20' };
-    if (clubSlug === 'ieee') return { text: 'text-sky-400', bg: 'bg-sky-500/10', border: 'border-sky-500/20' };
-    if (clubSlug === 'leetcode') return { text: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/20' };
-    return { text: 'text-cyan-400', bg: 'bg-cyan-500/10', border: 'border-cyan-500/20' };
-  };
-
-  const theme = getThemeColor();
   const navGroups = isOrganizer ? organizerNavGroups : adminNavGroups;
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem('cc_admin_sidebar_collapsed');
-      if (saved !== null) {
-        setCollapsed(saved === 'true');
-      }
+      if (saved !== null) setCollapsed(saved === 'true');
     } catch {
-      // Ignore localStorage errors
+      // Ignore storage failures.
     }
   }, []);
 
@@ -128,15 +36,15 @@ export default function AdminSidebar({ email, role }: AdminSidebarProps) {
       try {
         localStorage.setItem('cc_admin_sidebar_collapsed', String(next));
       } catch {
-        // Ignore localStorage errors
+        // Ignore storage failures.
       }
       return next;
     });
   };
 
   const isLinkActive = (href: string) => {
-    if (href === '/admin') return pathname === href;
-    return pathname.startsWith(href);
+    if (href === '/admin/dashboard') return pathname === href;
+    return pathname === href || pathname.startsWith(`${href}/`);
   };
 
   const handleSignOut = async () => {
@@ -149,94 +57,59 @@ export default function AdminSidebar({ email, role }: AdminSidebarProps) {
     }
   };
 
-  const initials = email ? email.substring(0, 2).toUpperCase() : 'AD';
-
   return (
     <>
-      {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#05070d]/80 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      {/* Mobile Toggle Button */}
       <button
         type="button"
         onClick={() => setMobileOpen(!mobileOpen)}
-        className="fixed bottom-6 right-6 z-50 lg:hidden p-3 rounded-full bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 transition-transform active:scale-95 focus:outline-none"
+        className="fixed bottom-6 right-6 z-50 rounded-full bg-emerald-500 p-3 text-[#042016] shadow-lg shadow-emerald-500/30 lg:hidden"
         aria-label={mobileOpen ? 'Close navigation sidebar' : 'Open navigation sidebar'}
       >
         {mobileOpen ? <X className="size-6" /> : <Menu className="size-6" />}
       </button>
 
-      {/* Sidebar Element */}
       <aside
-        className={`
-          fixed inset-y-0 left-0 z-50 bg-slate-950 border-r border-slate-800/80 flex flex-col transition-all duration-300 ease-in-out shrink-0
-          lg:static lg:z-auto lg:sticky lg:top-0 lg:h-full overflow-hidden
-          ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
-          ${collapsed ? 'w-18 lg:w-18' : 'w-60 lg:w-60'}
-        `}
+        className={`fixed inset-y-0 left-0 z-50 flex h-full flex-col border-r border-white/[0.06] bg-[#080d18] transition-all duration-300 lg:static lg:z-auto ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        } ${collapsed ? 'w-[76px]' : 'w-[248px]'}`}
       >
-        {/* Header with Title & Collapse Toggle */}
-        <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800/60 shrink-0">
-          <div className={`flex items-center gap-2.5 min-w-0 ${collapsed ? 'justify-center w-full' : ''}`}>
-            <div className={`size-8 rounded-lg ${theme.bg} border ${theme.border} flex items-center justify-center shrink-0`}>
-              {isOrganizer ? (
-                <Shield className={`size-4 ${theme.text}`} />
-              ) : (
-                <LayoutDashboard className="size-4 text-emerald-400" />
-              )}
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-50 leading-tight truncate">CampusCoder</p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className={`text-[10px] font-mono font-medium ${theme.text} truncate`}>
-                    {isOrganizer ? `${clubName || 'Chapter'} Console` : 'Admin Console'}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Desktop Collapse Toggle */}
+        <div className={`flex h-16 items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
+          <Link href="/admin/dashboard" className="flex min-w-0 items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-sm font-bold text-emerald-400">
+              {'</>'}
+            </span>
+            {!collapsed && <span className="truncate text-[15px] font-semibold tracking-tight text-white">CampusCoder</span>}
+          </Link>
           <button
             type="button"
             onClick={toggleCollapse}
-            className={`hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900 transition-colors ${
-              collapsed ? 'absolute -right-3 top-5 bg-slate-900 border border-slate-800 rounded-full shadow-md z-10' : ''
-            }`}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-white/[0.04] hover:text-white lg:flex"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
           </button>
-
-          {/* Mobile Close Button inside header */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1.5 text-slate-400 hover:text-white"
-            aria-label="Close sidebar"
-          >
+          <button type="button" onClick={() => setMobileOpen(false)} className="text-slate-400 lg:hidden" aria-label="Close sidebar">
             <X className="size-5" />
           </button>
         </div>
 
-        {/* Navigation Groups */}
-        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-4 space-y-5 scrollbar-thin">
+        <nav className="mt-2 min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-2">
           {navGroups.map((group) => (
             <div key={group.label}>
               {!collapsed && (
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-2.5 mb-1.5 font-mono">
+                <p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                   {group.label}
                 </p>
               )}
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {group.links.map((link) => {
                   const Icon = link.icon;
                   const active = isLinkActive(link.href);
@@ -246,21 +119,16 @@ export default function AdminSidebar({ email, role }: AdminSidebarProps) {
                       href={link.href}
                       onClick={() => setMobileOpen(false)}
                       title={collapsed ? link.label : undefined}
-                      className={`flex items-center ${
-                        collapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
-                      } rounded-lg text-sm transition-all group ${
+                      className={`flex items-center rounded-xl text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 ${
+                        collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+                      } ${
                         active
-                          ? `${theme.bg} ${theme.text} font-medium shadow-sm`
-                          : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/60'
+                          ? 'bg-emerald-500 font-semibold text-[#042016] shadow-[0_8px_24px_rgba(16,185,129,0.18)]'
+                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className={`size-4 shrink-0 transition-transform ${active ? theme.text : 'group-hover:scale-110'}`} />
-                        {!collapsed && <span>{link.label}</span>}
-                      </span>
-                      {!collapsed && active && (
-                        <ChevronRight className={`size-3.5 ${theme.text} shrink-0`} />
-                      )}
+                      <Icon className="size-4 shrink-0" />
+                      {!collapsed && <span>{link.label}</span>}
                     </Link>
                   );
                 })}
@@ -269,56 +137,35 @@ export default function AdminSidebar({ email, role }: AdminSidebarProps) {
           ))}
         </nav>
 
-        {/* User Profile & Sign Out Footer */}
-        <div className="p-3 border-t border-slate-800/60 shrink-0 space-y-2">
-          <div
-            className={`flex items-center ${
-              collapsed ? 'justify-center' : 'gap-2.5 px-2'
-            } py-1`}
-            title={collapsed ? `${email} (${role})` : undefined}
-          >
-            <div className="size-8 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-xs font-semibold text-emerald-400 shrink-0 overflow-hidden relative">
-              {profile?.avatar_url ? (
-                <Image
-                  src={profile.avatar_url}
-                  alt={email}
-                  fill
-                  unoptimized
-                  className="object-cover"
-                />
-              ) : (
-                initials
+        <div className="space-y-1 p-3">
+          <div className={`rounded-2xl border border-white/[0.05] bg-white/[0.02] ${collapsed ? 'flex justify-center p-2' : 'px-3 py-3'}`}>
+            <div className={`flex items-center ${collapsed ? '' : 'gap-2.5'}`}>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+                <Zap className="size-4" />
+              </span>
+              {!collapsed && (
+                <span>
+                  <span className="block text-xs font-semibold text-white">v1.0.0</span>
+                  <span className="block text-[11px] text-slate-500">{isOrganizer ? 'Chapter Console' : 'CampusCoder Admin'}</span>
+                </span>
               )}
             </div>
             {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-slate-200 truncate">{email}</p>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="inline-block text-[9px] font-mono font-medium bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                    {role}
-                  </span>
-                  {isOrganizer && profile?.club?.name && (
-                    <span
-                      className="inline-block text-[9px] font-mono font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20 px-1.5 py-0.5 rounded truncate max-w-[130px]"
-                      title={profile.club.name}
-                    >
-                      {profile.club.name}
-                    </span>
-                  )}
-                </div>
-              </div>
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-400">
+                <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                Online
+              </p>
             )}
           </div>
-
           <button
             type="button"
             onClick={handleSignOut}
             title={collapsed ? 'Sign out' : undefined}
-            className={`w-full flex items-center ${
-              collapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
-            } rounded-lg text-sm text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-all cursor-pointer`}
+            className={`flex w-full items-center rounded-xl py-2 text-sm text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 ${
+              collapsed ? 'justify-center' : 'gap-2.5 px-3'
+            }`}
           >
-            <LogOut className="size-4 shrink-0" />
+            <LogOut className="size-4" />
             {!collapsed && <span>Sign out</span>}
           </button>
         </div>

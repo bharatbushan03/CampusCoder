@@ -161,7 +161,10 @@ export default function ShowcasePage() {
     }
   };
 
-  const filteredProjects = projects.filter(p => {
+  const campusProjects = (profile?.role === 'student' || profile?.role === 'organizer')
+    ? projects.filter((project) => (project.authorCollege || 'MIET').trim().toUpperCase() === (profile.college || 'MIET').trim().toUpperCase())
+    : projects;
+  const filteredProjects = campusProjects.filter(p => {
     const matchesCat = selectedCategory === 'All' || p.category === selectedCategory;
     const q = searchQuery.toLowerCase();
     const matchesSearch = 
@@ -370,7 +373,7 @@ export default function ShowcasePage() {
               );
             })}
           </div>
-        ) : projects.length === 0 ? (
+        ) : campusProjects.length === 0 ? (
           <div className="text-center py-20 bg-slate-900/30 border border-slate-800/80 rounded-3xl p-8 sm:p-12 space-y-5 max-w-2xl mx-auto backdrop-blur-md">
             <div className="size-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto text-emerald-400">
               <Code2 className="size-8" />

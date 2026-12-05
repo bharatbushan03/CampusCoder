@@ -5,6 +5,7 @@ import { createAdminClient } from '../utils/supabase/admin';
 import { getAllClubs, getClubByIdOrSlug, removeClubFromMemory, upsertClubInMemory } from '../lib/clubsHelper';
 import { appCache, cacheRoute } from '../lib/cache';
 import { DEFAULT_COLLEGE } from '../lib/collegesHelper';
+import { canViewClub } from '../lib/campusScope';
 
 const router = Router();
 
@@ -24,14 +25,20 @@ router.get('/', cacheRoute(60, ['clubs'], 30), async (req: Request, res: Respons
   try {
     const clubs = await getAllClubs();
     let activeClubs = clubs.filter(c => c.is_active);
+    const { profile } = await getOptionalSession(req as AuthedRequest, res);
 
-    // If college query param is specified, filter clubs by that college
-    const collegeParam = (req.query.college as string | undefined)?.trim();
-    if (collegeParam && collegeParam !== 'all') {
-      activeClubs = activeClubs.filter(c => {
-        const clubCollege = (c.college || DEFAULT_COLLEGE).trim().toUpperCase();
-        return clubCollege === collegeParam.trim().toUpperCase();
-      });
+    // Students see only their campus. Organizers see only their own club.
+    // Admins see every campus. Anonymous visitors can still pass ?college=.
+    if (profile?.role === 'student' || profile?.role === 'organizer') {
+      activeClubs = activeClubs.filter((club) => canViewClub(profile, club));
+    } else {
+      const collegeParam = (req.query.college as string | undefined)?.trim();
+      if (collegeParam && collegeParam !== 'all') {
+        activeClubs = activeClubs.filter(c => {
+          const clubCollege = (c.college || DEFAULT_COLLEGE).trim().toUpperCase();
+          return clubCollege === collegeParam.trim().toUpperCase();
+        });
+      }
     }
 
     return res.json({ ok: true, clubs: activeClubs });
@@ -50,7 +57,9 @@ router.get('/admin/all', requireAuth, requireRole('admin', 'organizer'), async (
     const userCollege = (req.profile?.college || DEFAULT_COLLEGE).trim().toUpperCase();
 
     let targetClubs = clubs;
-    if (!isGlobalAdmin) {
+    if (req.profile?.role === 'organizer') {
+      targetClubs = clubs.filter((club) => canViewClub(req.profile, club));
+    } else if (!isGlobalAdmin) {
       targetClubs = clubs.filter(c => (c.college || DEFAULT_COLLEGE).trim().toUpperCase() === userCollege);
     }
 
@@ -279,6 +288,13 @@ router.get('/:idOrSlug', async (req: Request, res: Response) => {
     if (!club) {
       return res.status(404).json({ ok: false, error: 'Club not found' });
     }
+    const { profile } = await getOptionalSession(req as AuthedRequest, res);
+    if (!canViewClub(profile, club)) {
+      const error = profile?.role === 'organizer'
+        ? 'You can only view your own club.'
+        : 'You can only view communities from your campus.';
+      return res.status(403).json({ ok: false, error });
+    }
     return res.json({ ok: true, club });
   } catch (_error: any) {
     return res.status(500).json({ ok: false, error: 'Error fetching club' });
@@ -294,6 +310,12 @@ router.get('/:idOrSlug/details', async (req: Request, res: Response) => {
     }
 
     const { profile } = await getOptionalSession(req, res);
+    if (!canViewClub(profile, club)) {
+      const error = profile?.role === 'organizer'
+        ? 'You can only view your own club.'
+        : 'You can only view communities from your campus.';
+      return res.status(403).json({ ok: false, error });
+    }
     const isGlobalAdmin = profile?.role === 'admin';
     const isOrganizer = profile?.role === 'organizer';
     const canViewOrganizers = isGlobalAdmin || isOrganizer;

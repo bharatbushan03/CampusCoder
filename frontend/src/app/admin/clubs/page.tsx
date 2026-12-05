@@ -840,7 +840,7 @@ export default function AdminClubsPage() {
                       <div className="pt-2 flex items-center justify-between border-t border-slate-800/40">
                         {isGlobalAdmin ? (
                           <Link
-                            href={`/admin/students/${org.id}`}
+                            href={`/admin/registrations?person=${org.id}`}
                             className="text-[11px] text-sky-400 hover:text-sky-300 font-mono inline-flex items-center gap-1"
                           >
                             Edit profile →

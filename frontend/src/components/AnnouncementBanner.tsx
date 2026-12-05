@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { Megaphone, X, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
@@ -17,6 +18,7 @@ type AnnouncementWithEvent = AnnouncementRow & { events?: EventSummary | null };
 type LatestAnnouncementResponse = { announcement: AnnouncementWithEvent | null };
 
 export const AnnouncementBanner: React.FC = () => {
+  const pathname = usePathname();
   const [announcement, setAnnouncement] = useState<AnnouncementWithEvent | null>(null);
   const [visible, setVisible] = useState(false);
 
@@ -51,7 +53,7 @@ export const AnnouncementBanner: React.FC = () => {
     setVisible(false);
   };
 
-  if (!visible || !announcement) return null;
+  if (pathname.startsWith('/admin') || !visible || !announcement) return null;
 
   return (
     <div className="sticky top-0 z-[60] w-full">

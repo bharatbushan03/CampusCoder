@@ -1,0 +1,50 @@
+# Render Blueprint for the CampusCoder Express API.
+# Apply from the Render dashboard: New > Blueprint > this repository.
+# Secret values are prompted at apply time and are not stored in git.
+services:
+  - type: web
+    name: campuscoder-backend
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_MODE
+        value: supabase
+      - key: EMAIL_MODE
+        value: resend
+      - key: LLM_PROVIDER
+        value: nvidia
+      - key: LLM_MODEL
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
+      - key: HACKEVAL_TIMEOUT_MS
+        value: "900000"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: FROM_EMAIL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: AZURE_DB_CONNECTION_STRING
+        sync: false
+      - key: AZURE_STORAGE_CONNECTION_STRING
+        sync: false
+      - key: AZURE_COMMUNICATION_CONNECTION_STRING
+        sync: false
+      - key: AZURE_EMAIL_SENDER
+        sync: false

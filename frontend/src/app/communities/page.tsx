@@ -54,9 +54,20 @@ export default function CommunitiesPage() {
     };
   }, [authLoading, profile?.college]);
 
+  const visibleCommunities = useMemo(() => {
+    if (profile?.role === 'organizer') {
+      return communities.filter((community) => community.id === profile.club_id);
+    }
+    if (profile?.role === 'student') {
+      return getCommunitiesForCampus(communities, profile.college || 'MIET');
+    }
+    return communities;
+  }, [communities, profile?.role, profile?.club_id, profile?.college]);
   const campusCommunities = useMemo(
-    () => getCommunitiesForCampus(communities, selectedCampus),
-    [communities, selectedCampus]
+    () => profile?.role === 'organizer' || profile?.role === 'student'
+      ? visibleCommunities
+      : getCommunitiesForCampus(visibleCommunities, selectedCampus),
+    [visibleCommunities, selectedCampus, profile?.role]
   );
   const filteredCommunities = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
