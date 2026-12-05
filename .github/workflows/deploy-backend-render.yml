@@ -62,7 +62,7 @@ jobs:
         run: npm ci
 
       - name: Install frontend dependencies
-        run: npm ci --prefix frontend
+        run: npm ci --legacy-peer-deps --prefix frontend
 
       - name: Install backend dependencies
         run: npm install --prefix backend
