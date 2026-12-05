@@ -31,14 +31,14 @@ Azure-backed reads fall back to Supabase when Azure is unavailable; administrati
 
 ## GitHub Actions deployment
 
-The workflow at `.github/workflows/deploy-backend-render.yml` runs frontend/backend lint, type-checks and builds, frontend unit tests, and backend security tests. On pushes to `main`, it triggers a Render deployment only after verification succeeds. Pull requests run verification but never deploy.
+The workflow at `.github/workflows/deploy-backend-render.yml` runs frontend/backend lint, type-checks and builds, frontend unit tests, and backend security tests. Pull requests run verification but never deploy. On pushes to `main`, the deploy job calls the Render API only when both `RENDER_API_KEY` and `RENDER_BACKEND_SERVICE_ID` are set. When either secret is missing, that job skips the API call and finishes successfully, leaving the Blueprint auto-deploy as the trigger.
 
-Add these repository or environment secrets in GitHub:
+Add these repository secrets only if GitHub Actions should be the deploy trigger:
 
 - `RENDER_API_KEY`
 - `RENDER_BACKEND_SERVICE_ID`
 
-Disable Render's automatic Git deploy for this service if GitHub Actions should be the only deployment trigger. The workflow triggers the Render API; Render performs the actual build and deploy. The Render service must already be configured as described above.
+If you add them, turn off the service's automatic Git deploy in Render so each commit is not deployed twice. The workflow triggers the Render API; Render performs the actual build and deploy.
 
 For the existing frontend host, set:
 

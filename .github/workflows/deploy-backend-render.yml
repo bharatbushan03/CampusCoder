@@ -126,8 +126,8 @@ jobs:
           RENDER_BACKEND_SERVICE_ID: ${{ secrets.RENDER_BACKEND_SERVICE_ID }}
         run: |
           if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_BACKEND_SERVICE_ID" ]; then
-            echo "Configure RENDER_API_KEY and RENDER_BACKEND_SERVICE_ID in GitHub Actions secrets."
-            exit 1
+            echo "RENDER_API_KEY or RENDER_BACKEND_SERVICE_ID is not set. Skipping the API deploy; Render Blueprint auto-deploy remains the trigger."
+            exit 0
           fi
 
           curl --fail-with-body --silent --show-error \
